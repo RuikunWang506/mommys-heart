@@ -84,6 +84,9 @@ pub struct Contact {
     /// Read-only snapshots of the linked account, owned by `users`.
     pub linked_email: String,
     pub linked_role: Option<AccountRole>,
+    /// A linked volunteer's personal address, kept on their volunteer record.
+    #[serde(default)]
+    pub personal_email: String,
     /// Preserved contact values differ from account-owned projected fields.
     #[serde(default)]
     pub has_account_field_conflict: bool,
