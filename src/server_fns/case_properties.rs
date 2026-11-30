@@ -131,6 +131,16 @@ pub async fn save_case_questionnaire(
     )
     .await
     .map_err(ServerFnError::new)?;
+    // The client's details are entered once, here, and copied to the directory.
+    if questionnaire.slug == GENERAL_QUESTIONNAIRE.slug {
+        use crate::server::db::case_contacts::{sync_client_from_intake, IntakeContact};
+        let intake = IntakeContact::from_answers(&answers);
+        if let Err(error) =
+            sync_client_from_intake(&case_id, &intake, &user.id, &user.full_name()).await
+        {
+            tracing::warn!("failed to copy intake contact details for case {case_id}: {error}");
+        }
+    }
     crate::server::notifications::notify_case(
         case_id,
         user.id.clone(),
