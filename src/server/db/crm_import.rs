@@ -337,6 +337,13 @@ impl Mapping {
         Ok(Self { core, properties })
     }
 
+    /// Whether any column files people under categories.
+    fn has_categories(&self) -> bool {
+        self.core
+            .iter()
+            .any(|(_, field)| matches!(field, CoreField::Categories | CoreField::Subcategories))
+    }
+
     fn cell<'a>(&self, row: &'a [String], index: usize) -> &'a str {
         row.get(index).map(String::as_str).unwrap_or_default()
     }
@@ -438,6 +445,295 @@ fn parse_kind(value: &str) -> OrganizationKind {
 }
 
 // ---------------------------------------------------------------------------
+// Categories
+// ---------------------------------------------------------------------------
+
+/// One category a row names. `parent` is set when the file says which category
+/// a subcategory sits under.
+#[derive(Clone, Debug)]
+struct CategoryRef {
+    parent: Option<String>,
+    name: String,
+}
+
+impl CategoryRef {
+    fn label(&self) -> String {
+        match &self.parent {
+            Some(parent) => format!("{parent} / {}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// Matching ignores case, spacing and "&" versus "and".
+fn category_key(value: &str) -> String {
+    normalize_property_part(&value.replace('&', " and "))
+}
+
+fn tidy(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The values in one cell; several are separated by ";", ",", "|" or new lines.
+fn category_parts(value: &str) -> impl Iterator<Item = &str> {
+    value
+        .split([';', ',', '|', '\n'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+}
+
+/// Read "Parent / Child", "Parent > Child" or a single name.
+fn parse_category(value: &str) -> CategoryRef {
+    if let Some((parent, name)) = value.split_once('>').or_else(|| value.split_once('/')) {
+        if !parent.trim().is_empty() && !name.trim().is_empty() {
+            return CategoryRef {
+                parent: Some(tidy(parent)),
+                name: tidy(name),
+            };
+        }
+    }
+    CategoryRef {
+        parent: None,
+        name: tidy(value.trim_matches(|c: char| c == '>' || c == '/' || c.is_whitespace())),
+    }
+}
+
+/// Every category one row names, across the Categories and Subcategories columns.
+fn category_refs(mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
+    let mut refs: Vec<CategoryRef> =
+        category_parts(mapping.core_value(row, CoreField::Categories))
+            .map(parse_category)
+            .collect();
+    // A bare subcategory belongs under the row's category when there is exactly one.
+    let plain: Vec<String> = refs
+        .iter()
+        .filter(|item| item.parent.is_none())
+        .map(|item| item.name.clone())
+        .collect();
+    let parent = (plain.len() == 1).then(|| plain[0].clone());
+    for part in category_parts(mapping.core_value(row, CoreField::Subcategories)) {
+        let child = parse_category(part);
+        refs.push(match child.parent {
+            Some(_) => child,
+            None => CategoryRef {
+                parent: parent.clone(),
+                name: child.name,
+            },
+        });
+    }
+    let mut seen = HashSet::new();
+    refs.retain(|item| !item.name.is_empty() && seen.insert(category_key(&item.label())));
+    refs
+}
+
+enum CategoryMatch {
+    Found(String),
+    Missing,
+    /// A bare name used by subcategories of more than one category.
+    Ambiguous,
+}
+
+/// The taxonomy, indexed for matching the names a file uses.
+#[derive(Default)]
+pub struct CategoryIndex {
+    roots: HashMap<String, String>,
+    children: HashMap<(String, String), String>,
+    by_child_name: HashMap<String, Vec<String>>,
+}
+
+impl CategoryIndex {
+    pub async fn load() -> Result<Self, sqlx::Error> {
+        let rows = sqlx::query_as::<_, (String, String, Option<String>)>(
+            "SELECT id, name, parent_id FROM contact_categories",
+        )
+        .fetch_all(pool())
+        .await?;
+        let mut index = Self::default();
+        for (id, name, parent_id) in rows {
+            index.insert(id, &name, parent_id);
+        }
+        Ok(index)
+    }
+
+    fn insert(&mut self, id: String, name: &str, parent_id: Option<String>) {
+        let key = category_key(name);
+        match parent_id {
+            None => {
+                self.roots.insert(key, id);
+            }
+            Some(parent_id) => {
+                self.by_child_name.entry(key.clone()).or_default().push(id.clone());
+                self.children.insert((parent_id, key), id);
+            }
+        }
+    }
+
+    fn resolve(&self, item: &CategoryRef) -> CategoryMatch {
+        let name = category_key(&item.name);
+        match &item.parent {
+            Some(parent) => self
+                .roots
+                .get(&category_key(parent))
+                .and_then(|root| self.children.get(&(root.clone(), name)))
+                .map_or(CategoryMatch::Missing, |id| CategoryMatch::Found(id.clone())),
+            None => {
+                if let Some(id) = self.roots.get(&name) {
+                    return CategoryMatch::Found(id.clone());
+                }
+                match self.by_child_name.get(&name).map(Vec::as_slice) {
+                    Some([id]) => CategoryMatch::Found(id.clone()),
+                    Some(_) => CategoryMatch::Ambiguous,
+                    None => CategoryMatch::Missing,
+                }
+            }
+        }
+    }
+
+    /// The existing category ids one row names. Unknown names are skipped.
+    fn ids_for(&self, mapping: &Mapping, row: &[String]) -> Vec<String> {
+        category_refs(mapping, row)
+            .iter()
+            .filter_map(|item| match self.resolve(item) {
+                CategoryMatch::Found(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Category values across the file as (matched, missing, ambiguous) lists, each
+/// "Name (N rows)".
+fn tally_categories(
+    index: &CategoryIndex,
+    mapping: &Mapping,
+    rows: &[Vec<String>],
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    // Keyed by the normalized label; the first spelling seen is the one shown.
+    let mut counts: HashMap<String, (String, u8, i64)> = HashMap::new();
+    for row in rows {
+        for item in category_refs(mapping, row) {
+            let kind = match index.resolve(&item) {
+                CategoryMatch::Found(_) => 0,
+                CategoryMatch::Missing => 1,
+                CategoryMatch::Ambiguous => 2,
+            };
+            counts
+                .entry(category_key(&item.label()))
+                .or_insert((item.label(), kind, 0))
+                .2 += 1;
+        }
+    }
+    let mut lists: [Vec<(String, i64)>; 3] = Default::default();
+    for (label, kind, count) in counts.into_values() {
+        lists[kind as usize].push((label, count));
+    }
+    let [matched, missing, ambiguous] = lists.map(|mut list| {
+        list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        list.into_iter()
+            .map(|(label, count)| {
+                format!("{label} ({count} {})", if count == 1 { "row" } else { "rows" })
+            })
+            .collect()
+    });
+    (matched, missing, ambiguous)
+}
+
+/// Add the categories the file names that the CRM lacks, as a whole before any
+/// row is written. Names the category editor would refuse are left out.
+async fn create_missing_categories(
+    index: &mut CategoryIndex,
+    mapping: &Mapping,
+    rows: &[Vec<String>],
+) -> Result<(), sqlx::Error> {
+    use crate::server::db::contact_directory::create_category;
+    use crate::server_fns::contact_directory::validate_category_name;
+
+    for row in rows {
+        for item in category_refs(mapping, row) {
+            if !matches!(index.resolve(&item), CategoryMatch::Missing) {
+                continue;
+            }
+            let Ok(name) = validate_category_name(&item.name) else {
+                continue;
+            };
+            match &item.parent {
+                None => {
+                    let id = create_category(&name, None).await?;
+                    index.insert(id, &name, None);
+                }
+                Some(parent) => {
+                    let root = match index.roots.get(&category_key(parent)) {
+                        Some(root) => root.clone(),
+                        None => {
+                            let Ok(parent) = validate_category_name(parent) else {
+                                continue;
+                            };
+                            let id = create_category(&parent, None).await?;
+                            index.insert(id.clone(), &parent, None);
+                            id
+                        }
+                    };
+                    let id = create_category(&name, Some(&root)).await?;
+                    index.insert(id, &name, Some(root));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// File a contact under categories (and their parents), keeping the ones it has,
+/// then add the fields any matching contact rule asks for.
+async fn assign_categories(
+    tx: &mut Transaction<'_, Postgres>,
+    contact_id: &str,
+    category_ids: &[String],
+) -> Result<(), String> {
+    use crate::server::db::contact_rules;
+
+    if category_ids.is_empty() {
+        return Ok(());
+    }
+    let added = sqlx::query(
+        "INSERT INTO contact_category_assignments (contact_id, category_id)
+         SELECT $1, id FROM contact_categories WHERE id = ANY($2::text[])
+         UNION
+         SELECT $1, parent_id FROM contact_categories
+         WHERE id = ANY($2::text[]) AND parent_id IS NOT NULL
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(contact_id)
+    .bind(category_ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?
+    .rows_affected();
+    if added == 0 {
+        return Ok(());
+    }
+
+    let current: Vec<String> = sqlx::query_scalar(
+        "SELECT category_id FROM contact_category_assignments WHERE contact_id = $1",
+    )
+    .bind(contact_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    let types: Vec<String> = sqlx::query_scalar("SELECT unnest(types) FROM contacts WHERE id = $1")
+        .bind(contact_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    let rules = contact_rules::matching(&types, &current)
+        .await
+        .map_err(|e| e.to_string())?;
+    contact_rules::apply_fields_in_transaction(tx, contact_id, &rules)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Dry run
 // ---------------------------------------------------------------------------
 
@@ -529,6 +825,14 @@ pub async fn plan(
     } else {
         0
     };
+
+    if subject == PropertySubject::Contact && mapping.has_categories() {
+        let index = CategoryIndex::load().await?;
+        let (matched, missing, ambiguous) = tally_categories(&index, &mapping, &upload.rows);
+        plan.matched_categories = matched;
+        plan.unmatched_categories = missing;
+        plan.ambiguous_categories = ambiguous;
+    }
 
     // A key repeated inside one file resolves to the same record, so only the
     // first occurrence can create it; the rest are updates.
@@ -760,6 +1064,7 @@ pub struct PreparedImport {
     pub rows: Vec<Vec<String>>,
     pub mapping: Mapping,
     pub policy: ImportPolicy,
+    pub categories: CategoryIndex,
 }
 
 /// Validate the request, write the task row, and hand back a runnable import.
@@ -784,6 +1089,14 @@ pub async fn start_task(
         Mapping::build(subject, &upload.headers, columns).map_err(sqlx::Error::Protocol)?;
     if upload.rows.is_empty() {
         return Err(sqlx::Error::Protocol("That file has no rows to import.".into()));
+    }
+
+    let mut categories = CategoryIndex::default();
+    if subject == PropertySubject::Contact && mapping.has_categories() {
+        categories = CategoryIndex::load().await?;
+        if policy.create_missing_categories {
+            create_missing_categories(&mut categories, &mapping, &upload.rows).await?;
+        }
     }
 
     let id = ids::opaque("imptask");
@@ -851,6 +1164,7 @@ pub async fn start_task(
         rows: upload.rows,
         mapping,
         policy: policy.clone(),
+        categories,
     })
 }
 
@@ -1052,11 +1366,12 @@ pub async fn import_row(
     subject: PropertySubject,
     mapping: &Mapping,
     policy: &ImportPolicy,
+    categories: &CategoryIndex,
     row: &[String],
     actor_user_id: &str,
     actor: &str,
 ) -> RowOutcome {
-    match import_row_inner(subject, mapping, policy, row, actor_user_id, actor).await {
+    match import_row_inner(subject, mapping, policy, categories, row, actor_user_id, actor).await {
         Ok(outcome) => outcome,
         Err(error) => RowOutcome::Failed(error),
     }
@@ -1121,6 +1436,7 @@ async fn import_row_inner(
     subject: PropertySubject,
     mapping: &Mapping,
     policy: &ImportPolicy,
+    categories: &CategoryIndex,
     row: &[String],
     actor_user_id: &str,
     actor: &str,
@@ -1154,7 +1470,7 @@ async fn import_row_inner(
 
     let outcome = match subject {
         PropertySubject::Contact => {
-            write_contact(&mut tx, mapping, policy, row, existing, actor).await?
+            write_contact(&mut tx, mapping, policy, categories, row, existing, actor).await?
         }
         PropertySubject::Organization => {
             write_organization(&mut tx, mapping, row, existing, actor).await?
@@ -1232,6 +1548,7 @@ async fn write_contact(
     tx: &mut Transaction<'_, Postgres>,
     mapping: &Mapping,
     policy: &ImportPolicy,
+    categories: &CategoryIndex,
     row: &[String],
     existing: Option<String>,
     actor: &str,
@@ -1317,6 +1634,7 @@ async fn write_contact(
                 .await
                 .map_err(|e| e.to_string())?;
             merge_properties(tx, PropertySubject::Contact, &id, mapping, row, actor).await?;
+            assign_categories(tx, &id, &categories.ids_for(mapping, row)).await?;
             Ok(RowOutcome::Created(id))
         }
         Some(id) => {
@@ -1335,6 +1653,7 @@ async fn write_contact(
             .await
             .map_err(|e| e.to_string())?;
             merge_properties(tx, PropertySubject::Contact, &id, mapping, row, actor).await?;
+            assign_categories(tx, &id, &categories.ids_for(mapping, row)).await?;
             Ok(RowOutcome::Updated(id))
         }
     }
