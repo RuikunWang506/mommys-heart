@@ -13,7 +13,7 @@ use chrono::Utc;
 use tokio::sync::{Mutex, Notify};
 
 use crate::server::db::crm_import::{
-    self as repository, ImportTaskRecord, Mapping, PreparedImport, RowOutcome,
+    self as repository, CategoryIndex, ImportTaskRecord, Mapping, PreparedImport, RowOutcome,
 };
 use crate::server_fns::crm_import::{
     ColumnPlan, ImportPolicy, ImportRowFailure, ImportTask, ImportTaskStatus,
@@ -116,6 +116,7 @@ impl ImportService {
             rows,
             mapping,
             policy,
+            categories,
         } = repository::start_task(upload_id, subject, columns, policy, creator_id, creator_name)
             .await
             .map_err(|error| match error {
@@ -136,7 +137,7 @@ impl ImportService {
 
         let active = Arc::clone(&self.active);
         tokio::spawn(async move {
-            run_task(Arc::clone(&task), rows, mapping, policy, cancel).await;
+            run_task(Arc::clone(&task), rows, mapping, policy, categories, cancel).await;
             let mut current = active.lock().await;
             if current
                 .as_ref()
@@ -184,6 +185,7 @@ async fn run_task(
     rows: Vec<Vec<String>>,
     mapping: Mapping,
     policy: ImportPolicy,
+    categories: CategoryIndex,
     cancel: Arc<Notify>,
 ) {
     let (task_id, subject, actor_id, actor) = {
@@ -207,7 +209,16 @@ async fn run_task(
         let position = index as i32 + 1;
         let label = repository::row_label(subject, &mapping, row);
         let outcome =
-            repository::import_row(subject, &mapping, &policy, row, &actor_id, &actor).await;
+            repository::import_row(
+                subject,
+                &mapping,
+                &policy,
+                &categories,
+                row,
+                &actor_id,
+                &actor,
+            )
+            .await;
 
         {
             let mut task = task.lock().await;
