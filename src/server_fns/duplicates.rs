@@ -1,10 +1,9 @@
 //! Possible duplicate records: cases that share a name, and contacts that share
 //! a name, email address, or phone number.
 //!
-//! This only *finds* candidates. Nothing is merged or deleted automatically:
-//! two clients can genuinely share a name, so a person who knows the cases
-//! opens each record, decides which one to keep, and withdraws or archives the
-//! other with the tools that already exist.
+//! Nothing is merged automatically: two people can genuinely share a name, so a
+//! site admin chooses which contact to keep and confirms a merge after seeing a
+//! preview. Duplicate cases are still resolved by hand.
 
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -126,6 +125,27 @@ pub fn normalized_ids(ids: &[String]) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+/// What merging contacts into one would do, shown before the admin confirms.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContactMergePreview {
+    pub kept_name: String,
+    pub merged_names: Vec<String>,
+    /// Outreach entries moving to the kept contact.
+    pub communications: i64,
+    /// Cases the merged contacts are linked to.
+    pub case_links: i64,
+    /// Grants and funding records that name a merged contact.
+    pub funding_links: i64,
+    /// Categories the kept contact gains.
+    pub new_categories: i64,
+    /// Blank fields on the kept contact that get filled in.
+    pub filled_fields: Vec<String>,
+    /// "Field: value" lines that differ and are saved as a note instead.
+    pub differing: Vec<String>,
+    /// A merged contact is do-not-contact, so the kept one becomes it too.
+    pub becomes_do_not_contact: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -269,4 +289,58 @@ pub async fn set_duplicate_dismissed(
         duplicates::undismiss(kind.slug(), &ids).await
     };
     result.map_err(ServerFnError::new)
+}
+
+/// Check a merge request: a site admin with contact access, and a kept contact
+/// plus between 1 and 20 others.
+#[cfg(feature = "ssr")]
+async fn merge_request(
+    keep_id: &str,
+    merge_ids: Vec<String>,
+) -> Result<(crate::server_fns::users::User, String, Vec<String>), ServerFnError> {
+    use crate::server::permissions::{require_site_admin, require_user};
+
+    let user = require_user().await?;
+    require_site_admin(&user)?;
+    if !can_check_contacts(&user) {
+        return Err(ServerFnError::new(
+            "Access to contacts, organizations, and funding information has not been granted.",
+        ));
+    }
+    let keep_id = keep_id.trim().to_string();
+    let merge_ids: Vec<String> = normalized_ids(&merge_ids)
+        .into_iter()
+        .filter(|id| *id != keep_id)
+        .collect();
+    if keep_id.is_empty() || merge_ids.is_empty() || merge_ids.len() > 20 {
+        return Err(ServerFnError::new(
+            "Choose the contact to keep and between 1 and 20 to merge into it.",
+        ));
+    }
+    Ok((user, keep_id, merge_ids))
+}
+
+/// Preview merging `merge_ids` into `keep_id`. Changes nothing.
+#[server(prefix = "/api", input = leptos::server_fn::codec::Json)]
+pub async fn preview_contact_merge(
+    keep_id: String,
+    merge_ids: Vec<String>,
+) -> Result<ContactMergePreview, ServerFnError> {
+    let (_, keep_id, merge_ids) = merge_request(&keep_id, merge_ids).await?;
+    crate::server::db::contact_merge::preview(&keep_id, &merge_ids)
+        .await
+        .map_err(ServerFnError::new)
+}
+
+/// Merge `merge_ids` into `keep_id`: history and links move to the kept contact,
+/// blanks are filled, and the others are archived with a note. Site admins only.
+#[server(prefix = "/api", input = leptos::server_fn::codec::Json)]
+pub async fn merge_contacts(
+    keep_id: String,
+    merge_ids: Vec<String>,
+) -> Result<usize, ServerFnError> {
+    let (user, keep_id, merge_ids) = merge_request(&keep_id, merge_ids).await?;
+    crate::server::db::contact_merge::merge(&keep_id, &merge_ids, &user.id, &user.full_name())
+        .await
+        .map_err(ServerFnError::new)
 }
