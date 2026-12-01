@@ -374,8 +374,9 @@ pub struct IntakeContact {
     pub email: String,
     pub phone: String,
     pub address: String,
-    /// The residential address, kept only to remove it if it is now confidential.
-    pub residential_address: String,
+    /// Values the intake now withholds, as (column, value), so a copy made by an
+    /// earlier submission can be taken back out of the directory.
+    pub withheld: Vec<(&'static str, String)>,
     pub email_unsafe: bool,
 }
 
@@ -403,24 +404,30 @@ impl IntakeContact {
         } else {
             residential.clone()
         };
+        let email_unsafe = is_unsafe("email");
+        let phone_unsafe = is_unsafe("call") || is_unsafe("text") || is_unsafe("voicemail");
+
+        let mut withheld = Vec::new();
+        if email_unsafe {
+            withheld.push(("email", value("Email")));
+        }
+        if phone_unsafe {
+            withheld.push(("phone", value("Phone")));
+        }
+        if confidential || is_unsafe("mail") {
+            withheld.push(("address", residential));
+        }
+        withheld.retain(|(_, value)| !value.is_empty());
 
         Self {
             first_name: value("First name"),
             last_name: value("Last name"),
             preferred_name: value("Preferred name"),
-            email: if is_unsafe("email") { String::new() } else { value("Email") },
-            phone: if is_unsafe("call") || is_unsafe("text") {
-                String::new()
-            } else {
-                value("Phone")
-            },
+            email: if email_unsafe { String::new() } else { value("Email") },
+            phone: if phone_unsafe { String::new() } else { value("Phone") },
             address,
-            residential_address: if confidential || is_unsafe("mail") {
-                residential
-            } else {
-                String::new()
-            },
-            email_unsafe: is_unsafe("email"),
+            withheld,
+            email_unsafe,
         }
     }
 }
@@ -440,11 +447,12 @@ pub async fn sync_client_from_intake(
     let mut tx = pool().begin().await?;
     audit::set_actor_in_transaction(&mut tx, actor_user_id).await?;
 
-    let existing: Option<(String, bool)> = sqlx::query_as(
-        "SELECT c.id, c.user_id IS NOT NULL
+    // An archived client contact still counts, so resubmitting never adds a duplicate.
+    let existing: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT c.id, c.user_id IS NOT NULL, c.archived
          FROM case_contacts cc JOIN contacts c ON c.id = cc.contact_id
-         WHERE cc.case_id = $1 AND cc.role = 'client' AND NOT c.archived
-         ORDER BY cc.is_primary DESC, cc.id
+         WHERE cc.case_id = $1 AND cc.role = 'client'
+         ORDER BY c.archived, cc.is_primary DESC, cc.id
          LIMIT 1
          FOR UPDATE OF c",
     )
@@ -488,9 +496,9 @@ pub async fn sync_client_from_intake(
             )
             .await?;
         }
-        Some((contact_id, linked)) => {
+        Some((contact_id, linked, archived)) => {
             // A linked contact's details belong to the client's own account.
-            if !linked {
+            if !linked && !archived {
                 fill_blank_contact_fields(&mut tx, &contact_id, intake, actor).await?;
             }
             if intake.email_unsafe {
@@ -520,8 +528,8 @@ pub async fn sync_client_from_intake(
     tx.commit().await
 }
 
-/// Fill the intake's details into blank fields only, and take out an address
-/// the intake now says is confidential.
+/// Fill the intake's details into blank fields only, and take out values the
+/// intake now withholds (an unsafe email or phone, a confidential address).
 async fn fill_blank_contact_fields(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     contact_id: &str,
@@ -569,14 +577,16 @@ async fn fill_blank_contact_fields(
         }
     }
 
-    if !intake.residential_address.is_empty() {
-        let removed = sqlx::query(
-            "UPDATE contacts SET address = $3, updated_at = now()
-             WHERE id = $1 AND btrim(address) = btrim($2)",
-        )
+    for (column, value) in &intake.withheld {
+        // A confidential address gives way to the safe mailing address, if any.
+        let replacement = if *column == "address" { intake.address.as_str() } else { "" };
+        let removed = sqlx::query(&format!(
+            "UPDATE contacts SET {column} = $3, updated_at = now()
+             WHERE id = $1 AND lower(btrim({column})) = lower(btrim($2))"
+        ))
         .bind(contact_id)
-        .bind(&intake.residential_address)
-        .bind(&intake.address)
+        .bind(value)
+        .bind(replacement)
         .execute(&mut **tx)
         .await?
         .rows_affected();
@@ -586,9 +596,9 @@ async fn fill_blank_contact_fields(
                 audit::Entity::Contact,
                 contact_id,
                 actor,
-                "address",
+                column,
                 "",
-                "confidential address removed (case intake)",
+                "removed: the case intake marks it unsafe or confidential",
             )
             .await?;
         }
