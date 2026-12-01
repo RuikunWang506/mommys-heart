@@ -474,10 +474,11 @@ fn tidy(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The values in one cell; several are separated by ";", ",", "|" or new lines.
+/// The values in one cell; several are separated by ";", "|" or new lines.
+/// Commas are handled in [`CategoryIndex::refs`], since some names contain them.
 fn category_parts(value: &str) -> impl Iterator<Item = &str> {
     value
-        .split([';', ',', '|', '\n'])
+        .split([';', '|', '\n'])
         .map(str::trim)
         .filter(|part| !part.is_empty())
 }
@@ -589,9 +590,33 @@ impl CategoryIndex {
         }
     }
 
+    /// The categories one row names. A value the CRM lacks that has commas
+    /// ("Caterers, Florists") is read as a list, since names such as "Printing,
+    /// Invitations, and Signage" contain commas themselves.
+    fn refs(&self, mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
+        let mut refs = Vec::new();
+        for item in category_refs(mapping, row) {
+            if item.name.contains(',') && matches!(self.resolve(&item), CategoryMatch::Missing) {
+                refs.extend(
+                    item.name
+                        .split(',')
+                        .map(tidy)
+                        .filter(|name| !name.is_empty())
+                        .map(|name| CategoryRef {
+                            parent: item.parent.clone(),
+                            name,
+                        }),
+                );
+            } else {
+                refs.push(item);
+            }
+        }
+        refs
+    }
+
     /// The existing category ids one row names. Unknown names are skipped.
     fn ids_for(&self, mapping: &Mapping, row: &[String]) -> Vec<String> {
-        category_refs(mapping, row)
+        self.refs(mapping, row)
             .iter()
             .filter_map(|item| match self.resolve(item) {
                 CategoryMatch::Found(id) => Some(id),
@@ -611,7 +636,7 @@ fn tally_categories(
     // Keyed by the normalized label; the first spelling seen is the one shown.
     let mut counts: HashMap<String, (String, u8, i64)> = HashMap::new();
     for row in rows {
-        for item in category_refs(mapping, row) {
+        for item in index.refs(mapping, row) {
             let kind = match index.resolve(&item) {
                 CategoryMatch::Found(_) => 0,
                 CategoryMatch::Missing => 1,
@@ -649,7 +674,7 @@ async fn create_missing_categories(
     use crate::server_fns::contact_directory::validate_category_name;
 
     for row in rows {
-        for item in category_refs(mapping, row) {
+        for item in index.refs(mapping, row) {
             if !matches!(index.resolve(&item), CategoryMatch::Missing) {
                 continue;
             }
