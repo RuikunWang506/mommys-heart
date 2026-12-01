@@ -250,24 +250,20 @@ pub async fn preview(keep_id: &str, merge_ids: &[String]) -> Result<ContactMerge
                 .map_err(|e| e.to_string())
         }
     };
-    let communications = if logs_group_email(pool()).await.map_err(|e| e.to_string())? {
-        // A group email the kept contact (or another merged one) already has is kept once.
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FILTER (WHERE mail_task_id IS NULL)
-                  + count(DISTINCT mail_task_id) FILTER (
-                        WHERE mail_task_id NOT IN (
-                            SELECT mail_task_id FROM contact_communications
-                            WHERE contact_id = $2 AND mail_task_id IS NOT NULL))
-             FROM contact_communications WHERE contact_id = ANY($1)",
-        )
-        .bind(&ids)
-        .bind(&keep.id)
-        .fetch_one(pool())
-        .await
-        .map_err(|e| e.to_string())?
-    } else {
-        count("SELECT count(*) FROM contact_communications WHERE contact_id = ANY($1)").await?
-    };
+    // A group email the kept contact (or another merged one) already has is kept once.
+    let communications = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FILTER (WHERE mail_task_id IS NULL)
+              + count(DISTINCT mail_task_id) FILTER (
+                    WHERE mail_task_id NOT IN (
+                        SELECT mail_task_id FROM contact_communications
+                        WHERE contact_id = $2 AND mail_task_id IS NOT NULL))
+         FROM contact_communications WHERE contact_id = ANY($1)",
+    )
+    .bind(&ids)
+    .bind(&keep.id)
+    .fetch_one(pool())
+    .await
+    .map_err(|e| e.to_string())?;
     let case_links =
         count("SELECT count(DISTINCT case_id) FROM case_contacts WHERE contact_id = ANY($1)")
             .await?;
@@ -425,19 +421,6 @@ async fn merge_in(
     add_note(tx, &keep.id, &note, actor_user_id, actor).await
 }
 
-/// Whether group emails are logged per contact (#15's `mail_task_id`, with one
-/// entry per task and contact), so a merge must not move a duplicate.
-async fn logs_group_email<'e, E: sqlx::PgExecutor<'e>>(executor: E) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = 'contact_communications'
-                          AND column_name = 'mail_task_id')",
-    )
-    .fetch_one(executor)
-    .await
-}
-
 /// Point everything that refers to `from` at `to`. History and links move;
 /// categories are added to the kept contact.
 async fn move_links(
@@ -445,21 +428,18 @@ async fn move_links(
     to: &str,
     from: &str,
 ) -> Result<(), sqlx::Error> {
-    // Where group emails are logged per contact, an email both contacts received
-    // stays once, on the kept one.
-    if logs_group_email(&mut **tx).await? {
-        sqlx::query(
-            "DELETE FROM contact_communications dropped
-             WHERE dropped.contact_id = $2 AND dropped.mail_task_id IS NOT NULL
-               AND EXISTS (SELECT 1 FROM contact_communications kept
-                           WHERE kept.contact_id = $1
-                             AND kept.mail_task_id = dropped.mail_task_id)",
-        )
-        .bind(to)
-        .bind(from)
-        .execute(&mut **tx)
-        .await?;
-    }
+    // A group email both contacts received stays once, on the kept one.
+    sqlx::query(
+        "DELETE FROM contact_communications dropped
+         WHERE dropped.contact_id = $2 AND dropped.mail_task_id IS NOT NULL
+           AND EXISTS (SELECT 1 FROM contact_communications kept
+                       WHERE kept.contact_id = $1
+                         AND kept.mail_task_id = dropped.mail_task_id)",
+    )
+    .bind(to)
+    .bind(from)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query("UPDATE contact_communications SET contact_id = $1 WHERE contact_id = $2")
         .bind(to)
         .bind(from)
