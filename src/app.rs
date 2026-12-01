@@ -20,6 +20,7 @@ use crate::pages::{
     forgot_password::ForgotPasswordPage,
     funding::FundingPage,
     inbox::InboxPage,
+    intake_preview::IntakePreviewPage,
     legal_memo::LegalMemoPage,
     login::LoginPage,
     mfa::MfaVerifyPage,
@@ -140,6 +141,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/volunteer-setup") view=VolunteerSetupPage />
                 <Route path=path!("/cases") view=CaseHomePage />
                 <Route path=path!("/cases/new") view=NewCasePage />
+                <Route path=path!("/intake-preview") view=IntakePreviewPage />
                 <Route path=path!("/cases/:case_id/intake") view=CaseIntakePage />
                 <Route path=path!("/cases/:case_id/notes/new") view=NewCaseNotePage />
                 <Route path=path!("/cases/:case_id/notes/:note_id") view=CaseNoteDetailPage />
