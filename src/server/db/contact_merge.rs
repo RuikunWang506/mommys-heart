@@ -416,6 +416,28 @@ async fn move_links(
     to: &str,
     from: &str,
 ) -> Result<(), sqlx::Error> {
+    // Where group emails are logged per contact (mail_task_id, one entry per task
+    // and contact), an email both contacts received stays once, on the kept one.
+    let logs_group_email: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'contact_communications'
+                          AND column_name = 'mail_task_id')",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if logs_group_email {
+        sqlx::query(
+            "DELETE FROM contact_communications dropped
+             WHERE dropped.contact_id = $2 AND dropped.mail_task_id IS NOT NULL
+               AND EXISTS (SELECT 1 FROM contact_communications kept
+                           WHERE kept.contact_id = $1
+                             AND kept.mail_task_id = dropped.mail_task_id)",
+        )
+        .bind(to)
+        .bind(from)
+        .execute(&mut **tx)
+        .await?;
+    }
     sqlx::query("UPDATE contact_communications SET contact_id = $1 WHERE contact_id = $2")
         .bind(to)
         .bind(from)
