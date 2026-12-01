@@ -586,6 +586,7 @@ async fn dispatch(
             subject: email.subject.clone(),
             html: email.html.clone(),
             plain_text: email.plain_text.clone(),
+            reply_to: None,
         };
         if let Err(error) = send_email(cfg, &message).await {
             tracing::warn!(

@@ -561,3 +561,15 @@ fn stamp(value: Option<DateTime<Utc>>) -> String {
         .map(|at| at.with_timezone(&chrono::Local).format(STAMP).to_string())
         .unwrap_or_default()
 }
+
+/// The sending staff member's address and name, for the reply-to of a group email.
+pub async fn reply_to(task_id: &str) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT u.email, btrim(u.first_name || ' ' || u.last_name)
+         FROM contact_mail_tasks t JOIN users u ON u.id = t.created_by_id
+         WHERE t.id = $1 AND u.email LIKE '%_@_%'",
+    )
+    .bind(task_id)
+    .fetch_optional(pool())
+    .await
+}

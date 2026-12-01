@@ -84,6 +84,8 @@ pub struct EmailMessage {
     pub html: String,
     /// Plain-text fallback body.
     pub plain_text: String,
+    /// Where replies go, since the sender address does not receive mail.
+    pub reply_to: Option<EmailRecipient>,
 }
 
 /// One recipient submitted to the high-level batch delivery path.
@@ -109,6 +111,7 @@ pub async fn send_contact_batch(
     recipients: &[EmailBatchRecipient],
     subject: &str,
     body: &str,
+    reply_to: Option<&EmailRecipient>,
 ) -> Vec<EmailBatchOutcome> {
     let (allowed, mut outcomes) = filter_do_not_contact(task_id, recipients).await;
     if allowed.is_empty() {
@@ -116,7 +119,7 @@ pub async fn send_contact_batch(
     }
     let email = templates::contact_mail(&Brand::from_env(), subject, body);
     let context = format!("Contact mail task {task_id}");
-    outcomes.extend(send_standard_batch(&allowed, &email, &context).await);
+    outcomes.extend(send_standard_batch(&allowed, &email, &context, reply_to).await);
     outcomes
 }
 
@@ -173,6 +176,7 @@ async fn send_standard_batch(
     recipients: &[EmailBatchRecipient],
     email: &RenderedEmail,
     context: &str,
+    reply_to: Option<&EmailRecipient>,
 ) -> Vec<EmailBatchOutcome> {
     let cfg = EmailConfig::from_env();
     let mut outcomes = Vec::with_capacity(recipients.len());
@@ -205,6 +209,7 @@ async fn send_standard_batch(
                     subject: email.subject.clone(),
                     html: email.html.clone(),
                     plain_text: email.plain_text.clone(),
+                    reply_to: reply_to.cloned(),
                 },
             )
             .await
@@ -253,7 +258,7 @@ pub async fn send_email(cfg: &EmailConfig, msg: &EmailMessage) -> Result<(), Str
     let url = format!("{base}{path_and_query}");
 
     let (recipients, recipient_summary) = recipients_json(&msg.recipients)?;
-    let body = json!({
+    let mut body = json!({
         "senderAddress": cfg.sender_address,
         "content": {
             "subject": msg.subject,
@@ -262,6 +267,9 @@ pub async fn send_email(cfg: &EmailConfig, msg: &EmailMessage) -> Result<(), Str
         },
         "recipients": recipients,
     });
+    if let Some(reply_to) = &msg.reply_to {
+        body["replyTo"] = json!([recipient_json(reply_to)]);
+    }
     // Serialize once: the exact bytes we hash must be the exact bytes we send.
     let serialized =
         serde_json::to_string(&body).map_err(|e| format!("email encode failed: {e}"))?;

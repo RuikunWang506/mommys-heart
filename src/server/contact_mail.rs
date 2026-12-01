@@ -9,7 +9,8 @@ use tokio::sync::{Mutex, Notify};
 
 use crate::server::db::contact_mail::{self as repository, MailTaskRecord};
 use crate::server::email::{
-    send_contact_batch, EmailBatchOutcome, EmailBatchRecipient, MAX_RECIPIENTS_PER_MESSAGE,
+    send_contact_batch, EmailBatchOutcome, EmailBatchRecipient, EmailRecipient,
+    MAX_RECIPIENTS_PER_MESSAGE,
 };
 use crate::server_fns::contact_mail::{
     ContactMailSelection, ContactMailTask, ContactMailTaskStatus,
@@ -163,6 +164,14 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
             task.recipients.clone(),
         )
     };
+    // Replies reach the staff member who sent it, not the no-reply sender address.
+    let reply_to = match repository::reply_to(&task_id).await {
+        Ok(found) => found.map(|(address, name)| EmailRecipient { address, name }),
+        Err(error) => {
+            tracing::warn!(task_id = %task_id, "reply-to lookup failed: {error}");
+            None
+        }
+    };
     let started_at = Utc::now();
     let schedule_interval =
         chrono::Duration::from_std(MAIL_SEND_INTERVAL).expect("batch interval fits chrono");
@@ -242,7 +251,14 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
 
         // The hourly task group is the in-flight unit. The lower service owns its
         // provider chunks and returns one final outcome for each contact.
-        let outcomes = send_contact_batch(&task_id, &batch_recipients, &subject, &body).await;
+        let outcomes = send_contact_batch(
+            &task_id,
+            &batch_recipients,
+            &subject,
+            &body,
+            reply_to.as_ref(),
+        )
+        .await;
         apply_batch_outcomes(&task, outcomes).await;
     }
 
