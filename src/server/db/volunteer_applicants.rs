@@ -594,6 +594,9 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
         &full_name,
     )
     .await?;
+    // Their role and skills go on that contact too, so the directory can find
+    // them by what they do.
+    contacts::sync_volunteer_profile_in(&mut tx, &user_id, "", &full_name).await?;
 
     tx.commit().await?;
     Ok((user_id, sign_in_email))

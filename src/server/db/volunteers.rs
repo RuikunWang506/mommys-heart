@@ -186,6 +186,15 @@ pub async fn apply(
 
     let mut tx = pool().begin().await?;
 
+    // The role on file before this submission, so a contact title that still
+    // shows it can follow the new one.
+    let previous_role: String =
+        sqlx::query_scalar("SELECT volunteer_role FROM volunteers WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_default();
+
     // An existing volunteer keeps their approval; a fresh application clears any
     // previous decision so a re-applicant starts from a clean pending state.
     sqlx::query(
@@ -253,6 +262,7 @@ pub async fn apply(
 
     sync_user_phone(&mut tx, user_id, &details.phone, actor).await?;
     sync_user_home_address(&mut tx, user_id, &details.home_address, actor).await?;
+    contacts::sync_volunteer_profile_in(&mut tx, user_id, &previous_role, actor).await?;
 
     tx.commit().await?;
     Ok(())
@@ -333,6 +343,8 @@ pub async fn save_details(
     .bind(&details.home_address)
     .execute(&mut *tx)
     .await?;
+
+    contacts::sync_volunteer_profile_in(&mut tx, user_id, &volunteer_role, actor).await?;
 
     let changes = [
         ("volunteer skills", skills_focus, &details.skills_focus),

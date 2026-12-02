@@ -506,6 +506,7 @@ pub async fn ensure_volunteer_in(
             )
             .await?;
         }
+        sync_volunteer_profile_in(tx, user_id, "", actor).await?;
         return Ok(Some(id));
     }
 
@@ -543,7 +544,155 @@ pub async fn ensure_volunteer_in(
         actor,
     )
     .await?;
+    sync_volunteer_profile_in(tx, user_id, "", actor).await?;
     Ok(Some(id))
+}
+
+/// The contact property a volunteer's role is copied into.
+pub const VOLUNTEER_ROLE_KEY: &str = "Volunteer role";
+/// The contact property a volunteer's "Skills and area of focus" is copied into.
+pub const VOLUNTEER_SKILLS_KEY: &str = "Skills and area of focus";
+/// The property section both copies are filed under on the contact.
+pub const VOLUNTEER_PROFILE_SECTION: &str = "Volunteer";
+
+/// Copy an approved volunteer's role and skills from their volunteer record
+/// onto their linked contact, so the Contacts directory can be searched and
+/// filtered by what volunteers do.
+///
+/// Both go in properties ("Volunteer role" and "Skills and area of focus"),
+/// added when missing and updated when they differ. The role also fills the
+/// contact's title, but only when the title is blank or still shows the
+/// volunteer's previous role (`previous_role`), so a title someone set by hand
+/// is kept. Does nothing for an account with no approved volunteer record or no
+/// linked contact, and writes nothing (and no audit row) when the contact
+/// already matches.
+pub async fn sync_volunteer_profile_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    previous_role: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let profile = sqlx::query_as::<_, (String, String)>(
+        "SELECT volunteer_role, skills_focus FROM volunteers
+         WHERE user_id = $1 AND status = 'approved'",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((role, skills)) = profile else {
+        return Ok(());
+    };
+    let contact = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, job_title FROM contacts WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((contact_id, title)) = contact else {
+        return Ok(());
+    };
+
+    let role = role.trim();
+    let title_is_ours = title.trim().is_empty() || title.trim() == previous_role.trim();
+    if !role.is_empty() && title_is_ours && title != role {
+        sqlx::query("UPDATE contacts SET job_title = $2, updated_at = now() WHERE id = $1")
+            .bind(&contact_id)
+            .bind(role)
+            .execute(&mut **tx)
+            .await?;
+        audit::record_in_transaction(
+            tx,
+            audit::Entity::Contact,
+            &contact_id,
+            actor,
+            "title",
+            &title,
+            role,
+        )
+        .await?;
+    }
+
+    set_profile_property_in(tx, &contact_id, VOLUNTEER_ROLE_KEY, role, actor).await?;
+    set_profile_property_in(tx, &contact_id, VOLUNTEER_SKILLS_KEY, &skills, actor).await
+}
+
+/// Add or update one copied volunteer-profile property on a contact, matched by
+/// name the way the contact form matches it. A blank value is skipped rather
+/// than clearing what is there.
+async fn set_profile_property_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    key: &str,
+    value: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    use crate::helpers::new_crm_fields::normalize_property_part;
+    use crate::server_fns::contact_properties::{MAX_PROPERTIES, MAX_VALUE_CHARS};
+
+    // Capped at what the contact form accepts, so the copy never makes the
+    // contact's own properties impossible to save. The full text stays on the
+    // volunteer profile.
+    let value: String = value.trim().chars().take(MAX_VALUE_CHARS).collect();
+    if value.is_empty() {
+        return Ok(());
+    }
+    let properties = sqlx::query_as::<_, (i32, String, String)>(
+        "SELECT ord, key, value FROM contact_properties
+         WHERE contact_id = $1 ORDER BY ord ASC",
+    )
+    .bind(contact_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let wanted = normalize_property_part(key);
+    let existing = properties
+        .iter()
+        .find(|(_, name, _)| normalize_property_part(name) == wanted);
+
+    let old_value = match existing {
+        Some((_, _, current)) if *current == value => return Ok(()),
+        Some((ord, _, current)) => {
+            sqlx::query(
+                "UPDATE contact_properties SET value = $3 WHERE contact_id = $1 AND ord = $2",
+            )
+            .bind(contact_id)
+            .bind(*ord)
+            .bind(&value)
+            .execute(&mut **tx)
+            .await?;
+            current.clone()
+        }
+        // A full list is left alone, the same limit the contact form enforces.
+        None if properties.len() >= MAX_PROPERTIES => return Ok(()),
+        None => {
+            let ord = properties.last().map(|(ord, _, _)| ord + 1).unwrap_or(0);
+            sqlx::query(
+                "INSERT INTO contact_properties (contact_id, ord, key, value, section)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(contact_id)
+            .bind(ord)
+            .bind(key)
+            .bind(&value)
+            .bind(VOLUNTEER_PROFILE_SECTION)
+            .execute(&mut **tx)
+            .await?;
+            String::new()
+        }
+    };
+    sqlx::query("UPDATE contacts SET updated_at = now() WHERE id = $1")
+        .bind(contact_id)
+        .execute(&mut **tx)
+        .await?;
+    audit::record_in_transaction(
+        tx,
+        audit::Entity::Contact,
+        contact_id,
+        actor,
+        key,
+        &old_value,
+        &value,
+    )
+    .await
 }
 
 pub async fn update(

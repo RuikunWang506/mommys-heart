@@ -346,6 +346,20 @@ async fn seed_crm_fixtures() -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    // And, as migration 0051 does for an existing database, each volunteer's
+    // role and skills go on their contact: here the migration ran before any
+    // volunteer existed.
+    let volunteer_ids: Vec<String> =
+        sqlx::query_scalar("SELECT user_id FROM volunteers WHERE status = 'approved'")
+            .fetch_all(pool)
+            .await?;
+    let mut tx = pool.begin().await?;
+    for user_id in &volunteer_ids {
+        crate::server::db::contacts::sync_volunteer_profile_in(&mut tx, user_id, "", "Seed")
+            .await?;
+    }
+    tx.commit().await?;
+
     // (id, name, kind, website, email, phone, description)
     let organizations = [
         (
