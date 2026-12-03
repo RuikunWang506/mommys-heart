@@ -30,7 +30,6 @@ impl OrganizationKind {
             Self::Funder | Self::Donor => {
                 "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
             }
-            Self::Vendor => "bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30",
             Self::Partner => "bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30",
             Self::ServiceProvider => {
                 "bg-primary-500/15 text-primary-300 ring-1 ring-primary-500/30"
@@ -38,7 +37,12 @@ impl OrganizationKind {
             Self::Government | Self::Court => {
                 "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
             }
-            Self::Employer | Self::Other => "bg-slate-700/40 text-slate-300 ring-1 ring-slate-600",
+            // The light theme remaps only the slate, primary, rose, amber,
+            // emerald and sky scales, so a vendor badge stays on slate to keep
+            // its text readable.
+            Self::Vendor | Self::Employer | Self::Other => {
+                "bg-slate-700/40 text-slate-300 ring-1 ring-slate-600"
+            }
         }
     }
 }
