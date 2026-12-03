@@ -9,7 +9,7 @@ case $cmd in
 setup)
   if [ ! -d /usr/lib/postgresql ]; then sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null; fi
   sudo service postgresql start
-  sudo -u postgres psql -qc "ALTER USER postgres PASSWORD 'postgres';"
+  sudo su postgres -c "psql -qc \"ALTER USER postgres PASSWORD 'postgres';\""
   python3 -c 'import playwright' 2>/dev/null || pip install -q --user --break-system-packages playwright
   python3 -m playwright install --with-deps chromium >/tmp/pwinstall.log 2>&1; echo "pw install exit $?"
   pg_isready -h localhost; df -h /workspaces | tail -1
@@ -18,7 +18,7 @@ build)
   br=$1; db=$2
   pkill -f "target/debug/mommys-heart" ; pkill -f "cargo-leptos"; sleep 1
   cd $REPO && git fetch -q origin && git checkout -q --detach origin/$br && git log --oneline -1
-  sudo -u postgres dropdb --if-exists $db; sudo -u postgres createdb $db
+  sudo su postgres -c "dropdb --if-exists $db && createdb $db"
   export DATABASE_URL=postgres://postgres:postgres@localhost:5432/$db
   export RUSTFLAGS='--cfg erase_components'
   ( cargo leptos build > /tmp/build.log 2>&1 ; echo "BUILD_EXIT $?" >> /tmp/build.log ) 
