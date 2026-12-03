@@ -9,8 +9,10 @@ case $cmd in
 setup)
   pg_isready -q -h localhost || sudo -n service postgresql start
   psql postgres://postgres:postgres@localhost:5432/postgres -Atc "select 'pg login ok'"
-  python3 -c 'import playwright' 2>/dev/null || pip install -q --user --break-system-packages playwright
-  python3 -m playwright install chromium >/tmp/pwinstall.log 2>&1; echo "pw install exit $?"
+  sudo -n true 2>/dev/null && echo SUDO_OK || echo NO_SUDO
+  python3 -m pip --version 2>/dev/null || { curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages; }
+  python3 -c 'import playwright' 2>/dev/null || python3 -m pip install -q --user --break-system-packages playwright
+  { sudo -n true 2>/dev/null && python3 -m playwright install --with-deps chromium || python3 -m playwright install chromium; } >/tmp/pwinstall.log 2>&1; echo "pw install exit $?"
   python3 -c "from playwright.sync_api import sync_playwright as s; p=s().start(); b=p.chromium.launch(); print('chromium launch ok'); b.close(); p.stop()" 2>&1 | tail -3
   pg_isready -h localhost; df -h /workspaces | tail -1
   ;;
