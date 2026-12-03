@@ -1165,9 +1165,9 @@ pub async fn directory_page(
     let pattern = escaped_like_pattern(search);
     let role_filter = directory_role_filter(role_group);
 
-    // A volunteer's role (e.g. "Legal Intern") and their skills and areas of
-    // focus (e.g. "mental health") match too, so staff can find volunteers by
-    // what they do.
+    // A volunteer's role (e.g. "Legal Intern"), their skills and areas of focus
+    // (e.g. "mental health") and their ticked specialties (e.g. "Legal") match
+    // too, so staff can find volunteers by what they do.
     const SEARCH: &str = "($1::text IS NULL
                OR u.id ILIKE $1
                OR u.first_name ILIKE $1
@@ -1176,7 +1176,9 @@ pub async fn directory_page(
                OR u.email ILIKE $1
                OR EXISTS (SELECT 1 FROM volunteers rv
                           WHERE rv.user_id = u.id
-                            AND (rv.volunteer_role ILIKE $1 OR rv.skills_focus ILIKE $1)))";
+                            AND (rv.volunteer_role ILIKE $1
+                                 OR rv.skills_focus ILIKE $1
+                                 OR array_to_string(rv.specialties, ', ') ILIKE $1)))";
 
     let count_sql = format!("SELECT count(*) FROM users u WHERE {role_filter} AND {SEARCH}");
     let page_sql = format!(
