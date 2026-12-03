@@ -19,10 +19,13 @@ login(page, "admin@mommysheart.org", "admin123")
 def create_donor_org():
     page.goto(BASE + "/organizations"); settle(page)
     page.get_by_role("button", name="+ New organization").click(); settle(page)
-    after("Name").fill("Brightwater Family Fund")
-    after("Type", "select").select_option(label="Donor")
-    after("Email").fill("giving@brightwaterfund.example")
-    after("Website").fill("brightwaterfund.example")
+    form = page.get_by_role("button", name="Create organization").locator("xpath=ancestor::*[.//select][1]")
+    def ff(label, tag="input"):
+        return form.locator(f"xpath=.//*[normalize-space(text())=\"{label}\"]/following::{tag}[1]").first
+    ff("Name").fill("Brightwater Family Fund")
+    ff("Type", "select").select_option(label="Donor")
+    ff("Email").fill("giving@brightwaterfund.example")
+    ff("Website").fill("brightwaterfund.example")
     shot(page, "org_new_donor", full=False)
     page.get_by_role("button", name="Create organization").click(); settle(page)
     shot(page, "org_created", full=False)
@@ -33,7 +36,7 @@ def contacts_view(q, show, name, ctype=None):
     url = BASE + "/contacts?q=" + q
     page.goto(url); settle(page)
     if ctype:
-        after("Contact type", "select").select_option(label=ctype); settle(page)
+        page.get_by_label("Contact type").select_option(label=ctype); settle(page)
     if show:
         page.get_by_role("group", name="Show").get_by_role("button", name=show, exact=True).click(); settle(page)
     shot(page, name, full=False)
@@ -66,7 +69,7 @@ section("see_all", see_all)
 
 def mail():
     page.goto(BASE + "/contacts/mail"); settle(page)
-    after("Contact type", "select").select_option(label="Donor")
+    page.get_by_label("Contact type").select_option(label="Donor")
     page.get_by_role("button", name="Apply filters").click(); settle(page)
     log("mail donor, orgs off: " + str(page.get_by_text(re.compile("Showing .* eligible")).all_inner_texts()) + " " + str(page.locator("input[type=checkbox]").evaluate_all("els => els.map(e => e.closest('label') ? e.closest('label').innerText.replace(/\\s+/g,' ').slice(0,80) : '').filter(t => t.includes('@'))")))
     page.get_by_label(re.compile("^Include organizations")).check()
