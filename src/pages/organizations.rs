@@ -239,7 +239,7 @@ fn OrganizationDirectory() -> impl IntoView {
                 <div>
                     <h2 class="text-lg font-semibold text-slate-100">"Organizations"</h2>
                     <p class="mt-1 text-sm text-slate-500">
-                        "Funders, partner agencies, providers, courts, and employers."
+                        "Funders, donors, vendors, partner agencies, providers, courts, and employers."
                     </p>
                 </div>
                 <Show when=move || can_manage>
