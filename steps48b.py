@@ -13,7 +13,7 @@ sql("""INSERT INTO organizations (id, name, kind, website, email, phone, descrip
  ('org-ui-2','Old Oak Giving Circle','donor','','circle@oldoak.example','','Gave in 2023; dissolved.')""")
 sql("UPDATE organizations SET archived = true WHERE id='org-ui-2'")
 sql("""INSERT INTO organizations (id, name, kind, website, email, phone, description) VALUES
- ('org-ui-3','Adeyemi Family Giving','donor','','grace.adeyemi@example.com','','Shares Grace Adeyemi's address.'),
+ ('org-ui-3','Adeyemi Family Giving','donor','','grace.adeyemi@example.com','','Shares an address with a donor person.'),
  ('org-ui-4','Northside Print Shop','vendor','','orders@northsideprint.example','',''),
  ('org-ui-5','Greenway Community Partners','partner','','hello@greenwaypartners.example','','')""")
 sql("INSERT INTO organization_properties (organization_id, ord, key, value, section) VALUES ('org-ui-1', 900, 'Services', 'Catering and event food', '')")
