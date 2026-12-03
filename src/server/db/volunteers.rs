@@ -710,6 +710,13 @@ pub async fn decide(
     .execute(&mut *tx)
     .await?;
 
+    // An account that already held the Volunteer role is only marked approved
+    // by the update above, after `ensure_volunteer_in` ran, so copy its role,
+    // skills and specialties to the contact now. Idempotent otherwise.
+    if approve {
+        contacts::sync_volunteer_profile_in(&mut tx, user_id, "", actor_name).await?;
+    }
+
     tx.commit().await?;
     Ok(previous_email)
 }
