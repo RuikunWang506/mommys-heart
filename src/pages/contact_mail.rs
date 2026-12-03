@@ -58,6 +58,7 @@ fn ContactMailWorkspace() -> impl IntoView {
     let query = RwSignal::new(String::new());
     let contact_type = RwSignal::new(String::new());
     let organization_id = RwSignal::new(String::new());
+    let include_organizations = RwSignal::new(false);
     let category_ids = RwSignal::new(Vec::<String>::new());
     let property_filters = RwSignal::new(Vec::<PropertyFilter>::new());
     let applied_filters = RwSignal::new(ContactMailFilters::default());
@@ -163,6 +164,7 @@ fn ContactMailWorkspace() -> impl IntoView {
             contact_type: ContactType::from_slug(&contact_type.get_untracked()),
             organization_id: organization_id.get_untracked(),
             property_filters: property_filters.get_untracked(),
+            include_organizations: include_organizations.get_untracked(),
         });
     };
 
@@ -350,6 +352,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                 let email = candidate.email;
                 let organization = candidate.organization;
                 let has_organization = !organization.is_empty();
+                let is_organization = candidate.is_organization;
                 let badges = candidate
                     .types
                     .into_iter()
@@ -398,7 +401,14 @@ fn ContactMailWorkspace() -> impl IntoView {
                             <Show when=move || has_organization>
                                 <span class="block text-xs text-slate-500">{organization.clone()}</span>
                             </Show>
-                            <span class="mt-1 flex flex-wrap gap-1">{badges}</span>
+                            <span class="mt-1 flex flex-wrap gap-1">
+                                <Show when=move || is_organization>
+                                    <span class="rounded-full bg-slate-700/40 px-2 py-0.5 text-[0.68rem] text-slate-300 ring-1 ring-slate-600">
+                                        "Organization"
+                                    </span>
+                                </Show>
+                                {badges}
+                            </span>
                         </span>
                     </label>
                 }
@@ -487,6 +497,20 @@ fn ContactMailWorkspace() -> impl IntoView {
                             </select>
                         </label>
                     </div>
+                    <label class="mt-3 flex items-start gap-2 text-sm text-slate-300">
+                        <input
+                            type="checkbox"
+                            class="mt-0.5 h-4 w-4 accent-primary-500"
+                            prop:checked=move || include_organizations.get()
+                            on:change=move |event| include_organizations.set(event_target_checked(&event))
+                        />
+                        <span>
+                            "Include organizations (sent to their main email)"
+                            <span class="block text-xs text-slate-500">
+                                "The contact type also picks the organization type: Donor finds donor organizations too. Category and tag filters only apply to people, so organizations are left out while one is set."
+                            </span>
+                        </span>
+                    </label>
                     <details class="mt-3 rounded-lg border border-slate-800 bg-slate-950">
                         <summary class="cursor-pointer px-3 py-2 text-sm text-slate-300">"Categories and tags"</summary>
                         <div class="border-t border-slate-800 p-2">

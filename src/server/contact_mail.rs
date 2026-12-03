@@ -188,7 +188,7 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
         // task can run for hours after its recipient list was frozen.
         let contact_ids: Vec<String> = batch
             .iter()
-            .map(|recipient| recipient.contact_id.clone())
+            .map(|recipient| recipient.recipient_id.clone())
             .collect();
         let suppression = repository::suppressed_contact_ids(&contact_ids).await;
         let blocked: HashSet<String> = match &suppression {
@@ -212,7 +212,7 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
             let mut sendable = Vec::with_capacity(batch.len());
             for recipient in batch {
                 let record = &mut task.recipients[(recipient.position - 1) as usize];
-                if blocked.contains(&recipient.contact_id) {
+                if blocked.contains(&recipient.recipient_id) {
                     record.status = "failed".to_string();
                     record.attempt_started_at = Some(claimed_at);
                     record.finished_at = Some(claimed_at);
@@ -220,7 +220,7 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
                     task.failed_count += 1;
                     tracing::warn!(
                         task_id = %task_id,
-                        contact_id = %recipient.contact_id,
+                        recipient_id = %recipient.recipient_id,
                         "contact mail recipient blocked before send"
                     );
                     continue;

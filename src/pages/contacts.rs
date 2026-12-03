@@ -21,7 +21,8 @@ use crate::server_fns::contact_directory::{
 use crate::server_fns::contact_rules::{contact_rule_guidance, RuleGuidance};
 use crate::server_fns::contacts::{ContactType, MAX_TYPES};
 use crate::server_fns::err_text;
-use crate::server_fns::organizations::{list_organizations, OrganizationFilters};
+use crate::server_fns::contact_mail::organization_kind_for;
+use crate::server_fns::organizations::{list_organizations, Organization, OrganizationFilters};
 use crate::server_fns::property_filters::{
     self, PropertyFacetScope, PropertyFilter, PropertySubject,
 };
@@ -798,6 +799,49 @@ pub fn NewContactPage() -> impl IntoView {
     })
 }
 
+/// How many matching organizations the Contacts search shows above the people,
+/// with a link to the full list on the Organizations page.
+const ORGANIZATION_PREVIEW: i64 = 10;
+
+/// Which records the Contacts search lists: both, people only, or
+/// organizations only. Kept in the URL as `show=`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Listing {
+    #[default]
+    All,
+    People,
+    Organizations,
+}
+
+impl Listing {
+    const ALL: [Listing; 3] = [Listing::All, Listing::People, Listing::Organizations];
+
+    fn label(self) -> &'static str {
+        match self {
+            Listing::All => "All",
+            Listing::People => "People",
+            Listing::Organizations => "Organizations",
+        }
+    }
+
+    /// The URL value; empty for the default.
+    fn param(self) -> &'static str {
+        match self {
+            Listing::All => "",
+            Listing::People => "people",
+            Listing::Organizations => "organizations",
+        }
+    }
+
+    fn from_param(value: &str) -> Self {
+        match value {
+            "people" => Listing::People,
+            "organizations" => Listing::Organizations,
+            _ => Listing::All,
+        }
+    }
+}
+
 #[component]
 fn ContactsDirectory() -> impl IntoView {
     let state = expect_context::<AppState>();
@@ -826,6 +870,7 @@ fn ContactsDirectory() -> impl IntoView {
         .collect();
     let initial_archived = initial.get("archived").as_deref() == Some("1");
     let initial_properties = property_filters::decode(&initial.get("props").unwrap_or_default());
+    let initial_show = Listing::from_param(&initial.get("show").unwrap_or_default());
     drop(initial);
 
     let categories = RwSignal::new(Vec::<ContactCategory>::new());
@@ -839,6 +884,12 @@ fn ContactsDirectory() -> impl IntoView {
     let include_archived = RwSignal::new(initial_archived);
     let property_filters = RwSignal::new(initial_properties);
     let organizations = RwSignal::new(Vec::<(String, String)>::new());
+    // People and organizations are searched together; this narrows to one.
+    let show = RwSignal::new(initial_show);
+    let matched_organizations = RwSignal::new(Vec::<Organization>::new());
+    let matched_organization_total = RwSignal::new(0i64);
+    let organizations_note = RwSignal::new(None::<&'static str>);
+    let organization_generation = RwSignal::new(0u64);
     let search_generation = RwSignal::new(0u64);
     let reload = RwSignal::new(0u32);
     let loading = RwSignal::new(true);
@@ -899,6 +950,7 @@ fn ContactsDirectory() -> impl IntoView {
         push("org", organization_id.get());
         push("cat", filters.get().join(","));
         push("props", property_filters::encode(&property_filters.get()));
+        push("show", show.get().param().to_string());
         if include_archived.get() {
             parts.push("archived=1".to_string());
         }
@@ -977,6 +1029,76 @@ fn ContactsDirectory() -> impl IntoView {
         });
     });
 
+    // The organizations matching the same search, shown above the people. A
+    // category, tag or organization filter describes people, so any of them
+    // hides organizations; the contact type carries over as the organization
+    // kind (Donor finds donor organizations too).
+    Effect::new(move |_| {
+        let keyword = debounced_query.get();
+        let shown = show.get();
+        let selected_type = ContactType::from_slug(&contact_type.get());
+        let people_only_filter = !filters.get().is_empty()
+            || !property_filters.get().is_empty()
+            || !organization_id.get().is_empty();
+        let archived = include_archived.get();
+        reload.track();
+        organization_generation.update(|generation| *generation += 1);
+        let generation = organization_generation.get_untracked();
+        let clear = move |note: Option<&'static str>| {
+            matched_organizations.set(Vec::new());
+            matched_organization_total.set(0);
+            organizations_note.set(note);
+        };
+        if shown == Listing::People {
+            clear(None);
+            return;
+        }
+        if people_only_filter {
+            clear(Some(
+                "Organizations are hidden while a category, tag or organization filter is set, since those describe people.",
+            ));
+            return;
+        }
+        let kind = match selected_type {
+            None => None,
+            Some(contact_type) => match organization_kind_for(contact_type) {
+                Some(kind) => Some(kind),
+                None => {
+                    clear(Some("No organization can have this contact type."));
+                    return;
+                }
+            },
+        };
+        spawn_local(async move {
+            let result = list_organizations(
+                OrganizationFilters {
+                    keyword,
+                    kind,
+                    include_archived: archived,
+                    property_filters: Vec::new(),
+                },
+                0,
+                ORGANIZATION_PREVIEW,
+            )
+            .await;
+            if organization_generation.get_untracked() != generation {
+                return;
+            }
+            match result {
+                Ok(page) => {
+                    matched_organizations.set(page.items);
+                    matched_organization_total.set(page.total);
+                    organizations_note.set(None);
+                }
+                Err(e) => {
+                    matched_organizations.set(Vec::new());
+                    matched_organization_total.set(0);
+                    error.set(Some(err_text(e)));
+                }
+            }
+        });
+    });
+
     // A changed chip must start the result list again, not append to it.
     Effect::new(move |previous: Option<Vec<PropertyFilter>>| {
         let current = property_filters.get();
@@ -1018,6 +1140,88 @@ fn ContactsDirectory() -> impl IntoView {
                 }
             })
             .collect_view()
+    };
+
+    // Organizations matching the search, as a short list linking to each one.
+    let organization_section = move || {
+        if show.get() == Listing::People {
+            return ().into_any();
+        }
+        if let Some(note) = organizations_note.get() {
+            return view! { <p class="text-xs text-slate-500">{note}</p> }.into_any();
+        }
+        let items = matched_organizations.get();
+        let total = matched_organization_total.get();
+        if items.is_empty() {
+            if show.get() == Listing::Organizations {
+                return view! {
+                    <p class="p-4 text-sm text-slate-500">"No organizations match this search."</p>
+                }
+                .into_any();
+            }
+            return ().into_any();
+        }
+        let shown_count = items.len() as i64;
+        let see_all = {
+            let mut parts = Vec::<String>::new();
+            let keyword = debounced_query.get();
+            if !keyword.is_empty() {
+                parts.push(format!("q={}", encode_query_value(&keyword)));
+            }
+            if let Some(kind) = ContactType::from_slug(&contact_type.get()).and_then(organization_kind_for) {
+                parts.push(format!("kind={}", kind.slug()));
+            }
+            if include_archived.get() {
+                parts.push("archived=1".to_string());
+            }
+            if parts.is_empty() {
+                "/organizations".to_string()
+            } else {
+                format!("/organizations?{}", parts.join("&"))
+            }
+        };
+        let rows = items
+            .into_iter()
+            .map(|organization| {
+                let href = format!("/organizations/{}", organization.id);
+                let people = match organization.contact_count {
+                    1 => "1 contact".to_string(),
+                    n => format!("{n} contacts"),
+                };
+                view! {
+                    <A href=href attr:class="block border-b border-slate-800 px-4 py-3 last:border-b-0 hover:bg-slate-800/40">
+                        <span class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm font-medium text-slate-100">{organization.name}</span>
+                            <span class=format!("rounded-full px-2 py-0.5 text-[0.68rem] {}", organization.kind.badge_classes())>
+                                {organization.kind.label()}
+                            </span>
+                            {organization.archived.then(|| view! {
+                                <span class="rounded-full bg-slate-700/40 px-2 py-0.5 text-[0.68rem] text-slate-400">"Archived"</span>
+                            })}
+                        </span>
+                        <span class="mt-0.5 block text-xs text-slate-400">
+                            {if organization.email.is_empty() { people.clone() } else { format!("{} \u{00b7} {people}", organization.email) }}
+                        </span>
+                    </A>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="rounded-card border border-slate-800 bg-slate-900 shadow-card">
+                <div class="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-xs text-slate-500">
+                    <span class="font-semibold uppercase tracking-wide text-slate-400">"Organizations"</span>
+                    <span>
+                        {format!("Showing {shown_count} of {total}")}
+                        {(total > shown_count).then(|| view! {
+                            " \u{00b7} "
+                            <A href=see_all.clone() attr:class="text-primary-400 hover:text-primary-300">"See all"</A>
+                        })}
+                    </span>
+                </div>
+                {rows}
+            </div>
+        }
+        .into_any()
     };
 
     let contact_rows = move || {
@@ -1176,6 +1380,25 @@ fn ContactsDirectory() -> impl IntoView {
                             on_search(value);
                         }
                     />
+                    <div class="flex rounded-full border border-slate-700 p-0.5 text-xs" role="group" aria-label="Show">
+                        {Listing::ALL.iter().map(|option| {
+                            let option = *option;
+                            view! {
+                                <button
+                                    type="button"
+                                    aria-pressed=move || (show.get() == option).to_string()
+                                    on:click=move |_| show.set(option)
+                                    class=move || if show.get() == option {
+                                        "flex-1 rounded-full bg-primary-500/20 px-3 py-1.5 font-semibold text-primary-200"
+                                    } else {
+                                        "flex-1 rounded-full px-3 py-1.5 text-slate-400 hover:text-slate-200"
+                                    }
+                                >
+                                    {option.label()}
+                                </button>
+                            }
+                        }).collect_view()}
+                    </div>
                     <PropertyFilterBar
                         subject=PropertySubject::Contact
                         filters=property_filters
@@ -1248,7 +1471,7 @@ fn ContactsDirectory() -> impl IntoView {
                         <div class="max-h-72 overflow-y-auto p-2">{filter_options}</div>
                     </div>
                     <p class="text-xs text-slate-500">
-                        "Organizations have their own directory under "
+                        "The search finds organizations too. Add or edit them under "
                         <A href="/organizations" attr:class="text-primary-400 hover:text-primary-300">
                             "Organizations"
                         </A>
@@ -1256,6 +1479,8 @@ fn ContactsDirectory() -> impl IntoView {
                     </p>
                 </aside>
                 <section class="space-y-3">
+                    {organization_section}
+                    <div class="space-y-3" class:hidden=move || show.get() == Listing::Organizations>
                     <div class="flex flex-col gap-2 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
                         <span>
                             "Showing " {move || contacts.get().len()} " of "
@@ -1272,6 +1497,7 @@ fn ContactsDirectory() -> impl IntoView {
                         </Show>
                     </div>
                     <div class="space-y-3">{contact_rows}</div>
+                    </div>
                 </section>
             </div>
         </div>
