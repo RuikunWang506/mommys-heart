@@ -31,6 +31,7 @@ struct CandidateRow {
     email: String,
     organization: String,
     types: Vec<String>,
+    is_organization: bool,
 }
 
 impl From<CandidateRow> for ContactMailCandidate {
@@ -40,6 +41,7 @@ impl From<CandidateRow> for ContactMailCandidate {
             name: row.name,
             email: row.email,
             organization: row.organization,
+            is_organization: row.is_organization,
             types: row
                 .types
                 .iter()
@@ -52,7 +54,9 @@ impl From<CandidateRow> for ContactMailCandidate {
 #[derive(Clone, Debug)]
 pub struct MailRecipientRecord {
     pub position: i32,
-    pub contact_id: String,
+    /// The contact's id, or the organization's for an organization recipient.
+    /// Only used for the pre-send suppression recheck.
+    pub recipient_id: String,
     pub name: String,
     pub email: String,
     pub status: String,
@@ -124,14 +128,13 @@ fn candidate_cte() -> String {
         property_filters::keyword_match_sql(PropertySubject::Contact, "c.id", 2);
     let category_search_sql = property_filters::category_keyword_match_sql("c.id", 2);
     let property_filter_sql = property_filters::predicate_sql(PropertySubject::Contact, "c.id", 6);
+    let organization_search_sql =
+        property_filters::keyword_match_sql(PropertySubject::Organization, "org.id", 2);
     format!(
-        "WITH eligible AS (
+        "WITH people AS (
             SELECT c.id, {EFFECTIVE_NAME} AS name, btrim({EFFECTIVE_EMAIL}) AS email,
-                   coalesce(o.name, '') AS organization, c.types,
-                   row_number() OVER (
-                       PARTITION BY lower(btrim({EFFECTIVE_EMAIL}))
-                       ORDER BY lower(c.last_name), lower(c.first_name), c.id
-                   ) AS email_rank
+                   coalesce(o.name, '') AS organization, c.types, false AS is_organization,
+                   0 AS sort_group, lower(c.last_name) AS sort_a, lower(c.first_name) AS sort_b
             {ELIGIBLE_FROM}
             WHERE NOT c.archived AND NOT c.do_not_contact
               AND btrim({EFFECTIVE_EMAIL}) <> '' AND {EFFECTIVE_EMAIL} LIKE '%@%'
@@ -152,6 +155,44 @@ fn candidate_cte() -> String {
               AND ($4 = '' OR $4 = ANY(c.types))
               AND ($5 = '' OR c.organization_id = $5)
               {property_filter_sql}
+        ),
+        -- Organizations, mailed at their main address, only when asked for
+        -- ($7). Categories and property chips describe people, so either one
+        -- leaves organizations out; the contact type carries over as the
+        -- organization kind ($8: '' for any kind, '-' for none). An address a
+        -- \"do not contact\" person uses is never mailed through an organization.
+        organizations AS (
+            SELECT org.id, org.name, btrim(org.email) AS email, '' AS organization,
+                   ARRAY[]::text[] AS types, true AS is_organization,
+                   1 AS sort_group, lower(org.name) AS sort_a, '' AS sort_b
+            FROM organizations org
+            WHERE $7
+              AND NOT org.archived
+              AND btrim(org.email) <> '' AND org.email LIKE '%@%'
+              AND cardinality($3::text[]) = 0
+              AND jsonb_array_length($6::jsonb) = 0
+              AND ($1 = '' OR org.name ILIKE $2 ESCAPE '\\'
+                   OR org.email ILIKE $2 ESCAPE '\\'
+                   {organization_search_sql})
+              AND ($8 = '' OR org.kind = $8)
+              AND ($5 = '' OR org.id = $5)
+              AND NOT EXISTS (
+                  SELECT 1 FROM contacts dnc
+                  LEFT JOIN users dnc_user ON dnc_user.id = dnc.user_id
+                  WHERE dnc.do_not_contact
+                    AND lower(btrim(CASE WHEN dnc_user.id IS NULL THEN dnc.email
+                                         ELSE dnc_user.email END))
+                        = lower(btrim(org.email))
+              )
+        ),
+        -- One message per address: a person sharing an address with an
+        -- organization is the one kept.
+        eligible AS (
+            SELECT *, row_number() OVER (
+                       PARTITION BY lower(email)
+                       ORDER BY sort_group, sort_a, sort_b, id
+                   ) AS email_rank
+            FROM (SELECT * FROM people UNION ALL SELECT * FROM organizations) everyone
         )"
     )
 }
@@ -173,6 +214,18 @@ fn type_slug(filters: &ContactMailFilters) -> &'static str {
         .unwrap_or_default()
 }
 
+/// The organization kind matching the chosen contact type, for when
+/// organizations are included: `''` for no type chosen (any kind), `'-'` for a
+/// type no organization can be (a volunteer, say), which matches none.
+fn organization_kind_slug(filters: &ContactMailFilters) -> &'static str {
+    match filters.contact_type {
+        None => "",
+        Some(contact_type) => crate::server_fns::contact_mail::organization_kind_for(contact_type)
+            .map(crate::server_fns::organizations::OrganizationKind::slug)
+            .unwrap_or("-"),
+    }
+}
+
 pub async fn candidate_page(
     filters: &ContactMailFilters,
     offset: i64,
@@ -190,13 +243,15 @@ pub async fn candidate_page(
     .bind(type_slug(filters))
     .bind(&filters.organization_id)
     .bind(&filters_json)
+    .bind(filters.include_organizations)
+    .bind(organization_kind_slug(filters))
     .fetch_one(pool())
     .await?;
     let rows = sqlx::query_as::<_, CandidateRow>(&format!(
         "{cte}
-         SELECT id, name, email, organization, types FROM eligible
+         SELECT id, name, email, organization, types, is_organization FROM eligible
          WHERE email_rank = 1
-         ORDER BY lower(name), id LIMIT $7 OFFSET $8"
+         ORDER BY lower(name), id LIMIT $9 OFFSET $10"
     ))
     .bind(&filters.query)
     .bind(&pattern)
@@ -204,6 +259,8 @@ pub async fn candidate_page(
     .bind(type_slug(filters))
     .bind(&filters.organization_id)
     .bind(&filters_json)
+    .bind(filters.include_organizations)
+    .bind(organization_kind_slug(filters))
     .bind(limit.clamp(1, 100))
     .bind(offset.max(0))
     .fetch_all(pool())
@@ -224,15 +281,18 @@ async fn selected_recipients(
     } else {
         &unfiltered
     };
+    // An explicit selection is resolved against everyone eligible, so an
+    // organization picked by hand is found even though no filter asked for them.
+    let include_organizations = !selection.all_matching || filters.include_organizations;
     let pattern = search_pattern(&filters.query);
     let filters_json = property_filters::to_json(&filters.property_filters);
     let cte = candidate_cte();
     sqlx::query_as::<_, CandidateRow>(&format!(
         "{cte}
-         SELECT id, name, email, organization, types FROM eligible
+         SELECT id, name, email, organization, types, is_organization FROM eligible
          WHERE email_rank = 1
-           AND (($7 AND NOT (id = ANY($8::text[])))
-                OR (NOT $7 AND id = ANY($9::text[])))
+           AND (($9 AND NOT (id = ANY($10::text[])))
+                OR (NOT $9 AND id = ANY($11::text[])))
          ORDER BY lower(name), id"
     ))
     .bind(&filters.query)
@@ -241,6 +301,8 @@ async fn selected_recipients(
     .bind(type_slug(filters))
     .bind(&filters.organization_id)
     .bind(&filters_json)
+    .bind(include_organizations)
+    .bind(organization_kind_slug(filters))
     .bind(selection.all_matching)
     .bind(&selection.excluded_contact_ids)
     .bind(&selection.contact_ids)
@@ -293,19 +355,20 @@ pub async fn start_task(
         let position = index as i32 + 1;
         sqlx::query(
             "INSERT INTO contact_mail_recipients
-                (task_id, position, contact_id, name, email)
-             VALUES ($1, $2, $3, $4, $5)",
+                (task_id, position, contact_id, organization_id, name, email)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(&id)
         .bind(position)
-        .bind(&recipient.id)
+        .bind((!recipient.is_organization).then_some(&recipient.id))
+        .bind(recipient.is_organization.then_some(&recipient.id))
         .bind(&recipient.name)
         .bind(&recipient.email)
         .execute(&mut *tx)
         .await?;
         recipient_records.push(MailRecipientRecord {
             position,
-            contact_id: recipient.id,
+            recipient_id: recipient.id,
             name: recipient.name,
             email: recipient.email,
             status: "pending".to_string(),
@@ -368,8 +431,9 @@ pub async fn blocked_selection_preview(
         .collect())
 }
 
-/// Contacts that must not be mailed right now: flagged "do not contact" or
-/// archived since the task started. Used as a pre-send fail-safe.
+/// Recipients that must not be mailed right now: contacts flagged "do not
+/// contact" or archived, and organizations archived, since the task started.
+/// Used as a pre-send fail-safe.
 pub async fn suppressed_contact_ids(
     contact_ids: &[String],
 ) -> Result<HashSet<String>, sqlx::Error> {
@@ -377,7 +441,9 @@ pub async fn suppressed_contact_ids(
         return Ok(HashSet::new());
     }
     let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT id FROM contacts WHERE id = ANY($1::text[]) AND (do_not_contact OR archived)",
+        "SELECT id FROM contacts WHERE id = ANY($1::text[]) AND (do_not_contact OR archived)
+         UNION
+         SELECT id FROM organizations WHERE id = ANY($1::text[]) AND archived",
     )
     .bind(contact_ids)
     .fetch_all(pool())

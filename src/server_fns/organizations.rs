@@ -14,6 +14,8 @@ use crate::server_fns::property_filters::PropertyFilter;
 
 coded_enum!(OrganizationKind {
     Funder => ("funder", "Funder"),
+    Donor => ("donor", "Donor"),
+    Vendor => ("vendor", "Vendor"),
     Partner => ("partner", "Partner agency"),
     ServiceProvider => ("service_provider", "Service provider"),
     Government => ("government", "Government agency"),
@@ -25,7 +27,10 @@ coded_enum!(OrganizationKind {
 impl OrganizationKind {
     pub fn badge_classes(self) -> &'static str {
         match self {
-            Self::Funder => "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30",
+            Self::Funder | Self::Donor => {
+                "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+            }
+            Self::Vendor => "bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30",
             Self::Partner => "bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30",
             Self::ServiceProvider => {
                 "bg-primary-500/15 text-primary-300 ring-1 ring-primary-500/30"

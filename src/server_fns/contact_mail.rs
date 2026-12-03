@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::server_fns::contacts::ContactType;
+use crate::server_fns::organizations::OrganizationKind;
 use crate::server_fns::pagination::Page;
 use crate::server_fns::property_filters::PropertyFilter;
 
@@ -24,6 +25,12 @@ pub struct ContactMailFilters {
     /// because `all_matching` snapshots this struct and re-runs it at send time.
     #[serde(default)]
     pub property_filters: Vec<PropertyFilter>,
+    /// Also list organizations, mailed at their main address. They match the
+    /// search, the organization filter, and the contact type through
+    /// [`organization_kind_for`]; category and property filters describe
+    /// people, so either one leaves organizations out.
+    #[serde(default)]
+    pub include_organizations: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -33,6 +40,32 @@ pub struct ContactMailCandidate {
     pub email: String,
     pub organization: String,
     pub types: Vec<ContactType>,
+    /// An organization's main address rather than a person.
+    #[serde(default)]
+    pub is_organization: bool,
+}
+
+/// The organization kind that matches a contact type when organizations are
+/// included in a mailing, or `None` when no organization can be that type (a
+/// volunteer, say). Choosing Donor therefore reaches donor people and donor
+/// organizations together.
+pub fn organization_kind_for(contact_type: ContactType) -> Option<OrganizationKind> {
+    match contact_type {
+        ContactType::Donor => Some(OrganizationKind::Donor),
+        ContactType::Vendor => Some(OrganizationKind::Vendor),
+        ContactType::FunderContact => Some(OrganizationKind::Funder),
+        ContactType::Partner => Some(OrganizationKind::Partner),
+        ContactType::ServiceProvider => Some(OrganizationKind::ServiceProvider),
+        ContactType::GovernmentAgency => Some(OrganizationKind::Government),
+        ContactType::CourtProfessional => Some(OrganizationKind::Court),
+        ContactType::Other => Some(OrganizationKind::Other),
+        ContactType::Client
+        | ContactType::Volunteer
+        | ContactType::Staff
+        | ContactType::Attorney
+        | ContactType::EmergencyContact
+        | ContactType::BoardMember => None,
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
