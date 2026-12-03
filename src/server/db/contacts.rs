@@ -555,11 +555,13 @@ pub const VOLUNTEER_SKILLS_KEY: &str = "Skills and area of focus";
 /// The property section both copies are filed under on the contact.
 pub const VOLUNTEER_PROFILE_SECTION: &str = "Volunteer";
 
-/// Copy an approved volunteer's role and skills from their volunteer record
-/// onto their linked contact, so the Contacts directory can be searched and
-/// filtered by what volunteers do.
+/// Copy an approved volunteer's role, skills and specialties from their
+/// volunteer record onto their linked contact, so the Contacts directory can be
+/// searched, filtered and emailed by what volunteers do.
 ///
-/// Both go in properties ("Volunteer role" and "Skills and area of focus"),
+/// Each specialty files the contact under the matching "Volunteer Specialties"
+/// subcategory (see [`set_specialty_categories_in`]). Role and skills both go
+/// in properties ("Volunteer role" and "Skills and area of focus"),
 /// added when missing and updated when they differ. The role also fills the
 /// contact's title, but only when the title is blank or still shows the
 /// volunteer's previous role (`previous_role`), so a title someone set by hand
@@ -572,14 +574,14 @@ pub async fn sync_volunteer_profile_in(
     previous_role: &str,
     actor: &str,
 ) -> Result<(), sqlx::Error> {
-    let profile = sqlx::query_as::<_, (String, String)>(
-        "SELECT volunteer_role, skills_focus FROM volunteers
+    let profile = sqlx::query_as::<_, (String, String, Vec<String>)>(
+        "SELECT volunteer_role, skills_focus, specialties FROM volunteers
          WHERE user_id = $1 AND status = 'approved'",
     )
     .bind(user_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((role, skills)) = profile else {
+    let Some((role, skills, specialties)) = profile else {
         return Ok(());
     };
     let contact = sqlx::query_as::<_, (String, String)>(
@@ -613,7 +615,93 @@ pub async fn sync_volunteer_profile_in(
     }
 
     set_profile_property_in(tx, &contact_id, VOLUNTEER_ROLE_KEY, role, actor).await?;
-    set_profile_property_in(tx, &contact_id, VOLUNTEER_SKILLS_KEY, &skills, actor).await
+    set_profile_property_in(tx, &contact_id, VOLUNTEER_SKILLS_KEY, &skills, actor).await?;
+    set_specialty_categories_in(tx, &contact_id, &specialties, actor).await
+}
+
+/// File a volunteer's contact under the "Volunteer Specialties" subcategory for
+/// each specialty they ticked, plus the parent (the same parent-and-child pairing
+/// the contact editor saves), and take it out of the ones they no longer tick.
+///
+/// Only the specialty categories are touched; every other category on the
+/// contact stays. A volunteer with no specialties ticked yet (anyone who signed
+/// up before the list existed) is left alone, so categories staff assigned by
+/// hand are not cleared. A specialty category the organization has deleted is
+/// skipped.
+async fn set_specialty_categories_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    specialties: &[String],
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    use crate::helpers::volunteer_details::{
+        specialty_category_id, SPECIALTIES_CATEGORY_ID, VOLUNTEER_SPECIALTIES,
+    };
+
+    if specialties.is_empty() {
+        return Ok(());
+    }
+    let managed: Vec<String> = VOLUNTEER_SPECIALTIES
+        .iter()
+        .map(|specialty| specialty_category_id(specialty))
+        .chain(std::iter::once(SPECIALTIES_CATEGORY_ID.to_string()))
+        .collect();
+    let mut wanted: Vec<String> = specialties
+        .iter()
+        .map(|specialty| specialty_category_id(specialty))
+        .collect();
+    wanted.push(SPECIALTIES_CATEGORY_ID.to_string());
+
+    let wanted: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM contact_categories WHERE id = ANY($1::text[]) ORDER BY id",
+    )
+    .bind(&wanted)
+    .fetch_all(&mut **tx)
+    .await?;
+    let current: Vec<String> = sqlx::query_scalar(
+        "SELECT category_id FROM contact_category_assignments
+         WHERE contact_id = $1 AND category_id = ANY($2::text[])
+         ORDER BY category_id",
+    )
+    .bind(contact_id)
+    .bind(&managed)
+    .fetch_all(&mut **tx)
+    .await?;
+    if current == wanted {
+        return Ok(());
+    }
+
+    sqlx::query(
+        "DELETE FROM contact_category_assignments
+         WHERE contact_id = $1 AND category_id = ANY($2::text[])",
+    )
+    .bind(contact_id)
+    .bind(&managed)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO contact_category_assignments (contact_id, category_id)
+         SELECT $1, unnest($2::text[])
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(contact_id)
+    .bind(&wanted)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE contacts SET updated_at = now() WHERE id = $1")
+        .bind(contact_id)
+        .execute(&mut **tx)
+        .await?;
+    audit::record_in_transaction(
+        tx,
+        audit::Entity::Contact,
+        contact_id,
+        actor,
+        "volunteer specialty categories",
+        &current.join(", "),
+        &wanted.join(", "),
+    )
+    .await
 }
 
 /// Add or update one copied volunteer-profile property on a contact, matched by

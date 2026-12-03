@@ -210,6 +210,7 @@ pub fn PendingApplications(
                             name: volunteer.full_name(),
                             id: volunteer.id,
                             email: volunteer.email,
+                            specialties: volunteer.specialties,
                             skills_focus: volunteer.skills_focus,
                             agreed_at: volunteer.agreed_at,
                             pending: true,
@@ -225,6 +226,7 @@ pub fn PendingApplications(
                         name: applicant.full_name(),
                         id: applicant.id,
                         email: applicant.email,
+                        specialties: applicant.details.specialties,
                         skills_focus: applicant.details.skills_focus,
                         agreed_at: applicant.agreed_at,
                     }));
@@ -334,6 +336,7 @@ struct QueueItem {
     id: String,
     name: String,
     email: String,
+    specialties: Vec<String>,
     skills_focus: String,
     agreed_at: String,
     /// False for an approved applicant who has not yet followed their setup
@@ -358,6 +361,7 @@ fn ApplicationCard(
     let name = item.name.clone();
     let email = item.email.clone();
     let skills_focus = item.skills_focus.clone();
+    let specialties = item.specialties.join(", ");
     let agreed_at = item.agreed_at.clone();
     let note = RwSignal::new(String::new());
     let change_email = RwSignal::new(false);
@@ -577,6 +581,15 @@ fn ApplicationCard(
 
             // What they say they can do, so an application can be judged
             // without opening their profile.
+            {(!specialties.is_empty())
+                .then(|| {
+                    view! {
+                        <p class="mt-3 text-sm text-slate-300">
+                            <span class="text-xs font-medium text-slate-400">"Areas they help with: "</span>
+                            {specialties}
+                        </p>
+                    }
+                })}
             {(!skills_focus.is_empty())
                 .then(|| {
                     view! {

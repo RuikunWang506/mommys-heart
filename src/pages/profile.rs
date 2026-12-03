@@ -370,6 +370,7 @@ pub fn ProfilePage() -> impl IntoView {
                     user_id=p.id.clone()
                     is_self=p.is_self
                     is_site_admin=state.is_site_admin()
+                    can_edit_specialties=!p.is_self && state.has_operations_admin_permissions()
                 />
             }
             .into_any()

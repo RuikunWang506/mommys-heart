@@ -291,6 +291,7 @@ pub fn render(name: &str, email: &str, volunteer: &VolunteerApplication) -> Vec<
 
     let details = &volunteer.details;
     layout.heading("Volunteer information");
+    layout.field("Areas they help with", &details.specialties.join(", "));
     layout.field("Skills and area of focus", &details.skills_focus);
     layout.field("Volunteer role", &details.volunteer_role);
     layout.field("Date of birth", &format_dob(&details.date_of_birth));

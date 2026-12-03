@@ -1,14 +1,44 @@
 -- ---------------------------------------------------------------------------
--- An approved volunteer's role and skills, copied onto their contact record so
--- the Contacts directory can be searched and filtered by what volunteers do.
+-- An approved volunteer's role, skills and specialties, copied onto their
+-- contact record so the Contacts directory can be searched, filtered and
+-- emailed by what volunteers do.
 --
--- At runtime `contacts::sync_volunteer_profile_in` keeps this in step whenever
--- a volunteer's details are saved. This backfills the volunteers approved
--- before that existed, by the same rules: the role fills only a blank title,
--- and the role and skills go in "Volunteer role" and "Skills and area of focus"
--- properties (capped at the 500 characters the contact form accepts, and not
--- added to a contact already holding the 60 properties the form allows).
+-- 1. Specialties: a fixed list of areas a volunteer helps with (Legal, Tech,
+--    ...), ticked on the application and the profile. Each one ticked files the
+--    volunteer's contact under the matching "Volunteer Specialties"
+--    subcategory. The category ids are fixed so the organization can rename
+--    them without breaking the link (`specialty_category_id` in Rust).
+-- 2. Role and skills: at runtime `contacts::sync_volunteer_profile_in` keeps
+--    these in step whenever a volunteer's details are saved. The rest of this
+--    file backfills the volunteers approved before that existed, by the same
+--    rules: the role fills only a blank title, and the role and skills go in
+--    "Volunteer role" and "Skills and area of focus" properties (capped at the
+--    500 characters the contact form accepts, and not added to a contact
+--    already holding the 60 properties the form allows).
 -- ---------------------------------------------------------------------------
+
+ALTER TABLE volunteers
+    ADD COLUMN specialties TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE volunteer_applicants
+    ADD COLUMN specialties TEXT[] NOT NULL DEFAULT '{}';
+
+INSERT INTO contact_categories (id, name, parent_id, ord)
+SELECT 'cc-volunteer-specialties', 'Volunteer Specialties', NULL,
+       COALESCE((SELECT max(ord) + 1 FROM contact_categories WHERE parent_id IS NULL), 0)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO contact_categories (id, name, parent_id, ord) VALUES
+    ('cc-vs-legal', 'Legal', 'cc-volunteer-specialties', 0),
+    ('cc-vs-social-services', 'Social Services', 'cc-volunteer-specialties', 1),
+    ('cc-vs-mental-health', 'Mental Health', 'cc-volunteer-specialties', 2),
+    ('cc-vs-career-building', 'Career Building', 'cc-volunteer-specialties', 3),
+    ('cc-vs-supervised-visitation-safe-exchange', 'Supervised Visitation & Safe Exchange', 'cc-volunteer-specialties', 4),
+    ('cc-vs-accounting-and-finance', 'Accounting and Finance', 'cc-volunteer-specialties', 5),
+    ('cc-vs-tech', 'Tech', 'cc-volunteer-specialties', 6),
+    ('cc-vs-outreach-events', 'Outreach & Events', 'cc-volunteer-specialties', 7),
+    ('cc-vs-administration', 'Administration', 'cc-volunteer-specialties', 8),
+    ('cc-vs-other', 'Other', 'cc-volunteer-specialties', 9)
+ON CONFLICT DO NOTHING;
 
 UPDATE contacts c
 SET job_title = btrim(v.volunteer_role),

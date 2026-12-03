@@ -84,10 +84,10 @@ async fn seed() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                          user_id, status, agreement_version, decided_by_name, skills_focus,
                          date_of_birth, ssn, phone, emergency_first_name, emergency_last_name,
                          emergency_relationship, emergency_phone, volunteer_role, legal_name,
-                         signature_name, electronic_consent, signed_at, home_address
+                         signature_name, electronic_consent, signed_at, home_address, specialties
                      )
                      VALUES ($1, 'approved', $2, 'Seed', $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10,
-                             $11, $12, $13, $14, CASE WHEN $14 THEN now() ELSE NULL END, $15)",
+                             $11, $12, $13, $14, CASE WHEN $14 THEN now() ELSE NULL END, $15, $16)",
                 )
                 .bind(&u.id)
                 .bind(if signed {
@@ -123,6 +123,11 @@ async fn seed() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     u.home_address.as_str()
                 } else {
                     ""
+                })
+                .bind(if signed {
+                    vec!["Legal".to_string(), "Social Services".to_string()]
+                } else {
+                    Vec::new()
                 })
                 .execute(pool)
                 .await?;
@@ -347,8 +352,8 @@ async fn seed_crm_fixtures() -> Result<(), sqlx::Error> {
     .await?;
 
     // And, as migration 0051 does for an existing database, each volunteer's
-    // role and skills go on their contact: here the migration ran before any
-    // volunteer existed.
+    // role, skills and specialties go on their contact: here the migration ran
+    // before any volunteer existed.
     let volunteer_ids: Vec<String> =
         sqlx::query_scalar("SELECT user_id FROM volunteers WHERE status = 'approved'")
             .fetch_all(pool)
