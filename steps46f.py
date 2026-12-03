@@ -1,0 +1,10 @@
+login(page, "admin@mommysheart.org", "admin123")
+for term, name in [("accounting", "users_search_specialty"), ("grant writing", "users_search_skills"), ("intake", "users_search_role")]:
+    page.goto(BASE + "/admin/users"); settle(page)
+    box = page.get_by_role("searchbox", name="Search users")
+    box.fill(term); settle(page)
+    page.get_by_role("heading", name="Manage users", exact=True).scroll_into_view_if_needed()
+    page.evaluate("window.scrollBy(0, -20)")
+    shot(page, name, full=False)
+    log(f"users search {term!r}: " + str(page.locator("article p:first-child").all_inner_texts()[:10]))
+log("placeholder: " + str(page.get_by_role("searchbox", name="Search users").get_attribute("placeholder")))
