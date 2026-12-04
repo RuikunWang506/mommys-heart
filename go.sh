@@ -36,6 +36,9 @@ run)
   rm -rf $OUTD/shots; mkdir -p $OUTD/shots
   python3 $UC/runner.py $UC/$steps $OUTD/shots $db 2>&1 | tee $OUTD/run.txt | tail -15
   ;;
+unittest)
+  cd $REPO && RUSTFLAGS='--cfg erase_components' cargo test --no-default-features --features ssr --lib category_picker 2>&1 | tail -25 | tee $OUTD/unittest.txt
+  ;;
 out)
   cp /tmp/serve.log $OUTD/serve.log 2>/dev/null; tail -200 /tmp/build.log > $OUTD/build_tail.log 2>/dev/null
   cd $OUTD && { [ -d .git ] || { git init -q && git remote add origin https://github.com/RuikunWang506/mommys-heart; }; }
