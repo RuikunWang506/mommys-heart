@@ -334,6 +334,8 @@ pub async fn search_page(
     // whose Location says so without building a filter first.
     let property_search_sql =
         property_filters::keyword_match_sql(PropertySubject::Contact, "c.id", 2);
+    // And a category name, so "legal" finds everyone filed under Legal.
+    let category_search_sql = property_filters::category_keyword_match_sql("c.id", 2);
     let property_filter_sql = property_filters::predicate_sql(PropertySubject::Contact, "c.id", 7);
     let filters_json = property_filters::to_json(filters);
     let filter = format!(
@@ -345,6 +347,7 @@ pub async fn search_page(
              OR c.email ILIKE $2 OR c.phone ILIKE $2
              OR c.mobile ILIKE $2 OR c.address ILIKE $2 OR c.website ILIKE $2
              {property_search_sql}
+             {category_search_sql}
          )
          AND (
              cardinality($3::text[]) = 0 OR c.id IN (

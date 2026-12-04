@@ -463,7 +463,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                     <div class="mt-4 grid gap-3 md:grid-cols-3">
                         <label>
                             <span class=LABEL>"Search"</span>
-                            <input class=INPUT placeholder="Name, organization, or email" prop:value=move || query.get()
+                            <input class=INPUT placeholder="Name, organization, email, or category" prop:value=move || query.get()
                                 on:input=move |event| query.set(event_target_value(&event)) />
                         </label>
                         <label>

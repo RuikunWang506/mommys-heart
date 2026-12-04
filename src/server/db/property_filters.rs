@@ -70,6 +70,20 @@ pub fn keyword_match_sql(
     )
 }
 
+/// A typed word also matches the name of a category a contact is filed under,
+/// or of that category's parent, so "legal" finds everyone under Legal or one
+/// of its subcategories, and "legal services" finds "Programs / Legal Services".
+pub fn category_keyword_match_sql(record_id_sql: &str, placeholder: usize) -> String {
+    format!(
+        "OR EXISTS (
+             SELECT 1 FROM contact_category_assignments mh_cat_a
+             JOIN contact_categories mh_cat ON mh_cat.id = mh_cat_a.category_id
+             LEFT JOIN contact_categories mh_cat_parent ON mh_cat_parent.id = mh_cat.parent_id
+             WHERE mh_cat_a.contact_id = {record_id_sql}
+               AND (mh_cat.name ILIKE ${placeholder} OR mh_cat_parent.name ILIKE ${placeholder}))"
+    )
+}
+
 /// The keyword clause contacts search by, shared with the facet scope so the
 /// counts describe the same rows the directory lists.
 fn contact_keyword_sql(include_account_projection: bool) -> String {
@@ -89,6 +103,7 @@ fn contact_keyword_sql(include_account_projection: bool) -> String {
         )
     };
     let property_match = keyword_match_sql(PropertySubject::Contact, "c.id", 2);
+    let category_match = category_keyword_match_sql("c.id", 2);
     format!(
         "($1 = '' OR c.first_name ILIKE $2 OR c.last_name ILIKE $2
           OR c.preferred_name ILIKE $2 {account_clause}
@@ -96,7 +111,8 @@ fn contact_keyword_sql(include_account_projection: bool) -> String {
           OR c.job_title ILIKE $2 OR o.name ILIKE $2
           OR c.email ILIKE $2 OR c.phone ILIKE $2
           OR c.mobile ILIKE $2 OR c.address ILIKE $2 OR c.website ILIKE $2
-          {property_match})"
+          {property_match}
+          {category_match})"
     )
 }
 
