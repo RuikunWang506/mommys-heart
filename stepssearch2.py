@@ -16,7 +16,9 @@ def child_only():
     for q in ["florist", "vendor"]:
         page.goto(BASE + "/contacts?q=" + q); settle(page)
         body = page.inner_text("body")
-        log(f"q={q!r}: {(re.search(r'Showing \d+ of \d+ contacts', body) or [''])[0]} grace={'Grace Adeyemi' in body}")
+        m = re.search(r"Showing \d+ of \d+ contacts", body)
+        shown = m.group(0) if m else ""
+        log("q=" + repr(q) + ": " + shown + " grace=" + str("Grace Adeyemi" in body))
     page.goto(BASE + "/contacts/mail"); settle(page)
     page.get_by_placeholder("Name, organization, email, or category").fill("vendor")
     page.get_by_role("button", name="Apply filters").click(); settle(page)
