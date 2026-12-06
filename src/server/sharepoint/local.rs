@@ -148,6 +148,7 @@ impl DocumentStore for LocalStore {
             };
             let item_path = item.path();
             entries.push(DocumentEntry {
+                item_id: self.id_of(&item_path),
                 name,
                 is_folder: meta.is_dir(),
                 size_bytes: if meta.is_dir() { 0 } else { meta.len() as i64 },
@@ -257,6 +258,10 @@ impl DocumentStore for LocalStore {
             role.slug()
         );
         Ok(GrantedPermission { permission_id })
+    }
+
+    async fn item_exists(&self, item_id: &str) -> Result<bool, String> {
+        Ok(self.resolve(item_id)?.exists())
     }
 
     async fn revoke(&self, item_id: &str, permission_id: &str) -> Result<(), String> {

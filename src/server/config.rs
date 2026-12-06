@@ -96,11 +96,23 @@ pub struct SharePointConfig {
     /// Display name of the document library within that site.
     pub library: String,
     /// Folder inside the library under which every case folder is created.
+    /// Empty (set as `/`) means the library itself, so case folders sit beside
+    /// client folders that were filed by hand.
     pub root_folder: String,
     /// Folder inside the library under which each volunteer's own folder is
     /// created. A sibling of `root_folder`, never inside it, so a volunteer's
     /// paperwork cannot be reached through a case path.
     pub volunteer_root_folder: String,
+    /// The site and library volunteer folders (and their resumes) live in.
+    /// Default to the case library's, so nothing changes unless they are set;
+    /// set them to the old site when case folders move, so resumes already on
+    /// file keep opening.
+    pub volunteer_site_url: String,
+    pub volunteer_library: String,
+    /// Folders at the top of the case root that are never offered for linking
+    /// to a case, such as a template or a holding folder. Folders whose name
+    /// contains "do not alter" are always left out too.
+    pub unlinkable_folders: Vec<String>,
     /// Which store backs case documents: `graph` (the real library) or `local`
     /// (a directory tree, for development).
     pub backend: String,
@@ -108,17 +120,39 @@ pub struct SharePointConfig {
 
 impl SharePointConfig {
     pub fn from_env() -> Self {
+        let site_url = env("SHAREPOINT_SITE_URL", "")
+            .trim_end_matches('/')
+            .to_string();
+        let library = env("SHAREPOINT_LIBRARY", "Documents");
         Self {
             tenant_id: env("GRAPH_TENANT_ID", ""),
             client_id: env("GRAPH_CLIENT_ID", ""),
             client_secret: env("GRAPH_CLIENT_SECRET", ""),
-            site_url: env("SHAREPOINT_SITE_URL", "")
+            volunteer_site_url: env("SHAREPOINT_VOLUNTEER_SITE_URL", &site_url)
                 .trim_end_matches('/')
                 .to_string(),
-            library: env("SHAREPOINT_LIBRARY", "Documents"),
-            root_folder: env("SHAREPOINT_ROOT_FOLDER", "Cases"),
+            volunteer_library: env("SHAREPOINT_VOLUNTEER_LIBRARY", &library),
+            site_url,
+            library,
+            root_folder: clean_root_folder(&env("SHAREPOINT_ROOT_FOLDER", "Cases")),
             volunteer_root_folder: env("SHAREPOINT_VOLUNTEER_ROOT_FOLDER", "Volunteers"),
+            unlinkable_folders: folder_list(&env("SHAREPOINT_UNLINKABLE_FOLDERS", "")),
             backend: env("SHAREPOINT_BACKEND", "graph").to_ascii_lowercase(),
+        }
+    }
+
+    /// Whether volunteer folders live in a different library from case folders.
+    pub fn volunteer_library_is_separate(&self) -> bool {
+        !self.volunteer_site_url.eq_ignore_ascii_case(&self.site_url)
+            || !self.volunteer_library.eq_ignore_ascii_case(&self.library)
+    }
+
+    /// The same settings pointed at the volunteer library, for connecting to it.
+    pub fn for_volunteer_library(&self) -> Self {
+        Self {
+            site_url: self.volunteer_site_url.clone(),
+            library: self.volunteer_library.clone(),
+            ..self.clone()
         }
     }
 
@@ -165,6 +199,21 @@ impl Brand {
             support_email: env("SUPPORT_EMAIL", "support@example.org"),
         }
     }
+}
+
+/// `SHAREPOINT_ROOT_FOLDER` without surrounding slashes, so `/` means the
+/// library itself and `/Cases/` means the same as `Cases`.
+pub fn clean_root_folder(raw: &str) -> String {
+    raw.trim().trim_matches('/').trim().to_string()
+}
+
+/// A comma-separated list of folder names, trimmed, with blanks dropped.
+pub fn folder_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn env(key: &str, default: &str) -> String {
@@ -218,4 +267,26 @@ pub fn validate_production() -> Result<(), String> {
         return Err("production requires SharePoint settings for case documents".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sharepoint_setting_tests {
+    use super::{clean_root_folder, folder_list};
+
+    #[test]
+    fn a_slash_root_folder_means_the_library_itself() {
+        assert_eq!(clean_root_folder("/"), "");
+        assert_eq!(clean_root_folder(" / "), "");
+        assert_eq!(clean_root_folder("Cases"), "Cases");
+        assert_eq!(clean_root_folder("/Cases/"), "Cases");
+    }
+
+    #[test]
+    fn folder_lists_are_trimmed_and_skip_blanks() {
+        assert_eq!(
+            folder_list(" TEMPORARY FOLDER , ,Archive"),
+            vec!["TEMPORARY FOLDER".to_string(), "Archive".to_string()]
+        );
+        assert!(folder_list("").is_empty());
+    }
 }

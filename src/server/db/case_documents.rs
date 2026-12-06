@@ -80,6 +80,21 @@ pub async fn set_folder_ref(
     Ok(())
 }
 
+/// Which case, if any, already uses this folder as its documents folder.
+pub async fn case_using_folder(item_id: &str) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM cases WHERE drive_item_id = $1 ORDER BY id LIMIT 1")
+        .bind(item_id)
+        .fetch_optional(pool())
+        .await
+}
+
+/// Every folder some case uses, with the case using it.
+pub async fn folders_in_use() -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT drive_item_id, id FROM cases WHERE drive_item_id <> ''")
+        .fetch_all(pool())
+        .await
+}
+
 /// Every case that still has no documents folder.
 ///
 /// Used by the startup reconciler to finish provisioning that a Graph outage

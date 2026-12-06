@@ -503,6 +503,49 @@ pub async fn provision_case_documents(case_id: String) -> Result<(), ServerFnErr
     Ok(())
 }
 
+/// The client folders this case could be linked to (operations admins who can
+/// file on the case).
+#[server(prefix = "/api")]
+pub async fn linkable_case_folders(case_id: String) -> Result<Vec<String>, ServerFnError> {
+    use crate::server::permissions::{require_cap, require_operations_admin, require_user};
+    use crate::server::sharepoint::sync;
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_operations_admin(&user)?;
+    require_cap(&user, &case_id, CaseCapability::UploadEvidence).await?;
+    sync::linkable_folders(&case_id)
+        .await
+        .map_err(|e| ServerFnError::new(format!("Could not list the folders: {e}")))
+}
+
+/// Point a case at a client folder that already exists in the library, and
+/// move its team's access there (operations admins who can file on the case).
+#[server(prefix = "/api")]
+pub async fn link_case_documents_folder(
+    case_id: String,
+    folder_name: String,
+) -> Result<(), ServerFnError> {
+    use crate::server::permissions::{require_cap, require_operations_admin, require_user};
+    use crate::server::sharepoint::sync;
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_operations_admin(&user)?;
+    require_cap(&user, &case_id, CaseCapability::UploadEvidence).await?;
+
+    let linked = sync::link_case_folder(&case_id, &folder_name)
+        .await
+        .map_err(|e| ServerFnError::new(format!("Could not link the folder: {e}")))?;
+    let previous = if linked.previous_elsewhere {
+        format!("{} (previous site)", linked.previous_url)
+    } else {
+        linked.previous_url
+    };
+    audit_document(&case_id, &user, "documents folder", &previous, &linked.web_url).await;
+    Ok(())
+}
+
 /// Record a document change in the case's history, so the Change Log and the
 /// admin activity feed see it exactly as they saw evidence changes before.
 #[cfg(feature = "ssr")]

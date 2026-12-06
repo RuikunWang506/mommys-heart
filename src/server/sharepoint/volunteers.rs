@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 
 use crate::server::db::users;
-use crate::server::sharepoint::{person_folder_name, store, FolderRef, RESUME_FOLDER};
+use crate::server::sharepoint::{person_folder_name, volunteer_store, FolderRef, RESUME_FOLDER};
 
 /// One lock per volunteer, so two provisioning runs for the same person cannot
 /// both walk the creation path. Same reasoning as the per-case lock in
@@ -37,7 +37,7 @@ pub async fn ensure_resume_folder(user_id: &str) -> Result<FolderRef, String> {
     let user_lock = lock_for(user_id).await;
     let _guard = user_lock.lock().await;
 
-    let store = store()?;
+    let store = volunteer_store()?;
 
     let user = users::get(user_id)
         .await

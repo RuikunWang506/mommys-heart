@@ -43,9 +43,16 @@ use crate::server::config::SharePointConfig;
 /// The process-wide store, chosen once at startup by [`init`].
 static STORE: OnceLock<Box<dyn DocumentStore>> = OnceLock::new();
 
+/// The library volunteer folders live in, when it is not the case library
+/// (`SHAREPOINT_VOLUNTEER_SITE_URL` / `SHAREPOINT_VOLUNTEER_LIBRARY`). Unset
+/// means volunteers share [`STORE`].
+static VOLUNTEER_STORE: OnceLock<Box<dyn DocumentStore>> = OnceLock::new();
+
 /// One entry in a case folder: a file or a sub-folder.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocumentEntry {
+    /// The library's id for the item.
+    pub item_id: String,
     /// Name as it appears in the library.
     pub name: String,
     /// Whether this is a folder (rather than a file).
@@ -160,6 +167,11 @@ pub trait DocumentStore: Send + Sync {
         role: DocumentRole,
     ) -> Result<GrantedPermission, String>;
 
+    /// Whether `item_id` is an item in this library. `false` for an id from
+    /// another library, which is what a case still pointing at its folder on
+    /// the previous site has after the case library moves.
+    async fn item_exists(&self, item_id: &str) -> Result<bool, String>;
+
     /// Withdraw a permission. A permission that is already gone is success.
     async fn revoke(&self, item_id: &str, permission_id: &str) -> Result<(), String>;
 
@@ -178,6 +190,31 @@ pub const CASE_NOTES_FOLDER: &str = "Case Notes";
 
 /// The folder inside a volunteer's own folder their resume is filed in.
 pub const RESUME_FOLDER: &str = "Resume";
+
+/// The store volunteer folders and resumes live in: their own library when one
+/// is configured, otherwise the case library.
+pub fn volunteer_store() -> Result<&'static dyn DocumentStore, String> {
+    match VOLUNTEER_STORE.get() {
+        Some(boxed) => Ok(boxed.as_ref()),
+        None => store(),
+    }
+}
+
+/// Whether a folder at the top of the case root may never be linked to a case:
+/// the volunteer root, a template marked "do not alter", or one listed in
+/// `SHAREPOINT_UNLINKABLE_FOLDERS`.
+pub fn is_unlinkable_folder(name: &str) -> bool {
+    let cfg = SharePointConfig::from_env();
+    unlinkable(name, &cfg.volunteer_root_folder, &cfg.unlinkable_folders)
+}
+
+fn unlinkable(name: &str, volunteer_root: &str, listed: &[String]) -> bool {
+    let name = name.trim();
+    let volunteer_top = volunteer_root.trim_matches('/').split('/').next().unwrap_or_default();
+    name.eq_ignore_ascii_case(volunteer_top)
+        || name.to_lowercase().contains("do not alter")
+        || listed.iter().any(|listed| listed.eq_ignore_ascii_case(name))
+}
 
 /// Whether a document store is available at all.
 pub fn is_configured() -> bool {
@@ -233,6 +270,24 @@ pub async fn init() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .set(chosen)
         .map_err(|_| "case documents already initialized")?;
     tracing::info!("case documents ready ({description})");
+
+    // Volunteer folders get their own connection only when they are kept in a
+    // different library, as they are while case folders move to a new one.
+    if !cfg.wants_local() && cfg.is_configured() && cfg.volunteer_library_is_separate() {
+        match graph::GraphStore::connect(&cfg.for_volunteer_library()).await {
+            Ok(volunteers) => {
+                let description = volunteers.describe();
+                VOLUNTEER_STORE
+                    .set(Box::new(volunteers))
+                    .map_err(|_| "volunteer documents already initialized")?;
+                tracing::info!("volunteer documents ready ({description})");
+            }
+            Err(e) if production => return Err(e.into()),
+            Err(e) => tracing::warn!(
+                "volunteer library unreachable ({e}); volunteer documents use the case library"
+            ),
+        }
+    }
     Ok(())
 }
 
@@ -344,5 +399,20 @@ pub fn person_folder_name(id: &str, display_name: &str, fallback: &str) -> Strin
         format!("{fallback} ({id})")
     } else {
         format!("{cleaned} ({id})")
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::unlinkable;
+
+    #[test]
+    fn templates_holding_folders_and_the_volunteer_root_are_never_linked() {
+        let listed = vec!["TEMPORARY FOLDER (all case-info files)".to_string()];
+        assert!(unlinkable("Volunteers", "Volunteers", &listed));
+        assert!(unlinkable("volunteers", "/Volunteers/", &listed));
+        assert!(unlinkable("Sample Client Folder [DO NOT ALTER]", "Volunteers", &listed));
+        assert!(unlinkable("temporary folder (all case-info files)", "Volunteers", &listed));
+        assert!(!unlinkable("Jordan Example", "Volunteers", &listed));
     }
 }

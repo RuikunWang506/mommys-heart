@@ -112,6 +112,205 @@ pub async fn ensure_folder_ref(case_id: &str) -> Result<db::CaseFolderRef, Strin
     Ok(folder)
 }
 
+/// The folders directly in the case root that this case could be linked to.
+///
+/// Left out: the volunteer root, templates and holding folders
+/// ([`is_unlinkable_folder`](super::is_unlinkable_folder)), and any folder
+/// another case already uses. The case's own current folder stays in, so the
+/// list shows where it points now.
+pub async fn linkable_folders(case_id: &str) -> Result<Vec<String>, String> {
+    let store = store()?;
+    let root = store.ensure_root().await?;
+    let in_use: HashMap<String, String> = db::folders_in_use()
+        .await
+        .map_err(|e| format!("database error: {e}"))?
+        .into_iter()
+        .collect();
+    Ok(store
+        .list_children(&root.item_id)
+        .await?
+        .into_iter()
+        .filter(|entry| entry.is_folder && !super::is_unlinkable_folder(&entry.name))
+        .filter(|entry| {
+            in_use
+                .get(&entry.item_id)
+                .is_none_or(|owner| owner == case_id)
+        })
+        .map(|entry| entry.name)
+        .collect())
+}
+
+/// What linking a case to an existing folder did.
+pub struct LinkedFolder {
+    /// The case's folder before, for the change log. Empty if it had none.
+    pub previous_url: String,
+    /// The case's folder now.
+    pub web_url: String,
+    /// Whether the previous folder was in another library (the old site, once
+    /// case folders have moved), so its sharing could not be withdrawn here.
+    pub previous_elsewhere: bool,
+}
+
+/// Point a case at a client folder that already exists in the case root, such
+/// as one filed by hand before the CRM was used, and move the case team's
+/// access to it.
+///
+/// The team's invitations on the previous folder are withdrawn first. When the
+/// previous folder is in this library, every withdrawal must succeed or the
+/// case stays where it was, with its access restored. When it is not (the case
+/// library has moved site), there is nothing here to withdraw from: the records
+/// are dropped and the old site's sharing is left to be cleaned up there.
+///
+/// Afterwards the standing folders are added to the new folder (existing ones
+/// and their files are kept), access is issued on it, and filed case-note links
+/// are pointed at the copies in its `Case Notes` folder, if they were moved
+/// there.
+pub async fn link_case_folder(case_id: &str, folder_name: &str) -> Result<LinkedFolder, String> {
+    let store = store()?;
+    // Matched exactly against the folders that are there, so no other check on
+    // the name is needed beyond keeping it to one level.
+    let name = folder_name.trim();
+    if name.is_empty() || name.contains(['/', '\\']) {
+        return Err("choose a folder directly in the client library".to_string());
+    }
+    if super::is_unlinkable_folder(name) {
+        return Err(format!("'{name}' cannot be linked to a case"));
+    }
+
+    // One link at a time across all cases, so two admins cannot claim the same
+    // folder for different cases at once.
+    let link_lock = LINK_LOCK.get_or_init(|| Mutex::new(()));
+    let _link_guard = link_lock.lock().await;
+
+    let (linked, previous_elsewhere, previous_url) = {
+        let case_lock = lock_for(case_id).await;
+        let _guard = case_lock.lock().await;
+
+        cases::name(case_id)
+            .await
+            .map_err(|e| format!("database error: {e}"))?
+            .ok_or_else(|| "that case no longer exists".to_string())?;
+
+        let root = store.ensure_root().await?;
+        let target = store
+            .list_children(&root.item_id)
+            .await?
+            .into_iter()
+            .find(|entry| entry.is_folder && entry.name == name)
+            .ok_or_else(|| format!("there is no folder named '{name}'"))?;
+
+        let owner = db::case_using_folder(&target.item_id)
+            .await
+            .map_err(|e| format!("database error: {e}"))?;
+        if let Some(other) = owner.filter(|other| other != case_id) {
+            return Err(format!("that folder is already used by case {other}"));
+        }
+
+        let previous = db::folder_ref(case_id)
+            .await
+            .map_err(|e| format!("database error: {e}"))?;
+        let mut previous_elsewhere = false;
+        if previous.is_ready() && previous.item_id != target.item_id {
+            let recorded = db::recorded_grants(case_id)
+                .await
+                .map_err(|e| format!("database error: {e}"))?;
+            if store.item_exists(&previous.item_id).await? {
+                for grant in &recorded {
+                    let withdrawn = match top_folder_id(store, &previous.item_id, &grant.folder_name)
+                        .await
+                    {
+                        Ok(Some(id)) => store.revoke(&id, &grant.permission_id).await,
+                        Ok(None) => Ok(()),
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = withdrawn {
+                        drop(_guard);
+                        // Reissue anything already withdrawn, on the folder the
+                        // case still uses.
+                        if let Err(restore) = reconcile(case_id).await {
+                            tracing::warn!(
+                                "could not restore document access for case {case_id}: {restore}"
+                            );
+                        }
+                        return Err(format!(
+                            "could not withdraw access on the current folder, so nothing was changed: {e}"
+                        ));
+                    }
+                    db::forget_grant(case_id, &grant.user_id, &grant.folder_name)
+                        .await
+                        .map_err(|e| format!("database error: {e}"))?;
+                }
+            } else {
+                previous_elsewhere = true;
+                for grant in &recorded {
+                    db::forget_grant(case_id, &grant.user_id, &grant.folder_name)
+                        .await
+                        .map_err(|e| format!("database error: {e}"))?;
+                }
+                tracing::warn!(
+                    "case {case_id}'s previous folder is not in this library; {} invitation(s) \
+                     there were not withdrawn and are left for cleanup on that site",
+                    recorded.len()
+                );
+            }
+        }
+
+        db::set_folder_ref(case_id, &target.item_id, &target.web_url)
+            .await
+            .map_err(|e| format!("database error: {e}"))?;
+        (target, previous_elsewhere, previous.web_url)
+    };
+
+    // Standing folders and access, each taking the case lock themselves.
+    ensure_case_folder(case_id).await?;
+    reconcile(case_id).await?;
+    refresh_filed_note_links(store, case_id, &linked.item_id).await;
+
+    Ok(LinkedFolder {
+        previous_url,
+        web_url: linked.web_url,
+        previous_elsewhere,
+    })
+}
+
+/// Point each filed case-note link at the file in the case's `Case Notes`
+/// folder, where it is after the folders were moved. A file that is not there
+/// keeps its old link. Best-effort: failures are logged.
+async fn refresh_filed_note_links(
+    store: &dyn super::DocumentStore,
+    case_id: &str,
+    case_item_id: &str,
+) {
+    use crate::server::db::case_note_documents;
+
+    let documents = match case_note_documents::for_case(case_id).await {
+        Ok(documents) => documents,
+        Err(e) => {
+            tracing::warn!("could not read filed notes for case {case_id}: {e}");
+            return;
+        }
+    };
+    for document in documents {
+        match store
+            .resolve_item(case_item_id, &document.relative_path())
+            .await
+        {
+            Ok(Some(found)) if found.web_url != document.web_url => {
+                if let Err(e) =
+                    case_note_documents::set_web_url(&document.note_id, &found.web_url).await
+                {
+                    tracing::warn!("could not update the link to note {}: {e}", document.note_id);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(
+                "could not find the filed copy of note {} on case {case_id}: {e}",
+                document.note_id
+            ),
+        }
+    }
+}
+
 /// Make the library's sharing invitations for a case match the app's own
 /// permissions. Best-effort: errors are logged, never returned to the caller.
 ///
@@ -135,6 +334,9 @@ pub fn sync_case_access(case_id: String) {
 /// spawns one task per case, two admins can edit the same case), so the overlap
 /// is ordinary rather than exotic.
 static CASE_LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+
+/// Held for the whole of a link, across every case.
+static LINK_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 async fn lock_for(case_id: &str) -> Arc<Mutex<()>> {
     let locks = CASE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));

@@ -114,6 +114,27 @@ pub async fn record(
     Ok(())
 }
 
+/// Every filed note document on a case.
+pub async fn for_case(case_id: &str) -> Result<Vec<NoteDocumentRef>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, DocumentRow>(&format!(
+        "{SELECT} WHERE case_id = $1 ORDER BY filed_at"
+    ))
+    .bind(case_id)
+    .fetch_all(pool())
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+/// Point a filed note document's link at where the file is now.
+pub async fn set_web_url(note_id: &str, web_url: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE case_note_documents SET web_url = $2 WHERE note_id = $1")
+        .bind(note_id)
+        .bind(web_url)
+        .execute(pool())
+        .await?;
+    Ok(())
+}
+
 /// Notes whose filed document is missing or out of date, oldest first.
 ///
 /// "Out of date" means the note has gained addenda since it was filed. Both

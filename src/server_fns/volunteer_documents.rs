@@ -111,7 +111,7 @@ pub async fn upload_my_resume(data: MultipartData) -> Result<String, ServerFnErr
     let folder = sharepoint::volunteers::ensure_resume_folder(&user.id)
         .await
         .map_err(|e| ServerFnError::new(format!("Could not set up your folder: {e}")))?;
-    let store = sharepoint::store().map_err(ServerFnError::new)?;
+    let store = sharepoint::volunteer_store().map_err(ServerFnError::new)?;
 
     let previous = db::resume_item_id(&user.id)
         .await
@@ -186,7 +186,7 @@ pub async fn delete_my_resume() -> Result<(), ServerFnError> {
         .await
         .map_err(ServerFnError::new)?;
     if !item_id.is_empty() {
-        let store = sharepoint::store().map_err(ServerFnError::new)?;
+        let store = sharepoint::volunteer_store().map_err(ServerFnError::new)?;
         store
             .delete(&item_id)
             .await
@@ -272,7 +272,7 @@ mod download {
             return missing();
         }
 
-        let store = match sharepoint::store() {
+        let store = match sharepoint::volunteer_store() {
             Ok(store) => store,
             Err(e) => return (StatusCode::SERVICE_UNAVAILABLE, e).into_response(),
         };

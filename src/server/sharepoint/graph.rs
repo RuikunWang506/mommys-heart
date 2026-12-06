@@ -306,6 +306,10 @@ impl DocumentStore for GraphStore {
             .get_json(&format!("{}/root", self.drive()))
             .await
             .map_err(|e| format!("could not read the library root: {e}"))?;
+        // An empty name (`SHAREPOINT_ROOT_FOLDER=/`) is the library itself.
+        if name.trim_matches('/').is_empty() {
+            return Ok(folder_ref(&library_root));
+        }
         let root_id = library_root["id"]
             .as_str()
             .ok_or_else(|| "library root had no id".to_string())?;
@@ -324,7 +328,7 @@ impl DocumentStore for GraphStore {
         let mut entries = Vec::new();
         // Graph pages large folders; follow @odata.nextLink until it stops.
         let mut next = Some(format!(
-            "{}/items/{item_id}/children?$top=200&$select=name,size,folder,file,webUrl,\
+            "{}/items/{item_id}/children?$top=200&$select=id,name,size,folder,file,webUrl,\
              lastModifiedDateTime,lastModifiedBy",
             self.drive()
         ));
@@ -446,6 +450,24 @@ impl DocumentStore for GraphStore {
         })
     }
 
+    async fn item_exists(&self, item_id: &str) -> Result<bool, String> {
+        let token = self.token().await?;
+        let response = self
+            .http
+            .get(&format!("{}/items/{item_id}?$select=id", self.drive()))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
+        // An id from another library is unknown to this one: Graph answers 404,
+        // or 400 when it cannot parse the id for this drive at all.
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::BAD_REQUEST {
+            return Ok(false);
+        }
+        json_or_error(response).await.map(|_| true)
+    }
+
     async fn revoke(&self, item_id: &str, permission_id: &str) -> Result<(), String> {
         let token = self.token().await?;
         let response = self
@@ -509,6 +531,7 @@ fn folder_ref(item: &serde_json::Value) -> FolderRef {
 
 fn entry_from(item: &serde_json::Value) -> DocumentEntry {
     DocumentEntry {
+        item_id: item["id"].as_str().unwrap_or_default().to_string(),
         name: item["name"].as_str().unwrap_or_default().to_string(),
         is_folder: !item["folder"].is_null(),
         size_bytes: item["size"].as_i64().unwrap_or(0),
