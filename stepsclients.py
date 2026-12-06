@@ -24,7 +24,11 @@ for d in ["Jordan Example/Intake", "Jordan Example/Case Notes", "Riley Sample/In
 open(os.path.join(STORE, "Jordan Example/Intake/intake-form.pdf"), "wb").write(b"%PDF-1.4 test file")
 
 login(page, "admin@mommysheart.org", "admin123")
-CASES = [l.split("|") for l in sql("SELECT id, name FROM cases WHERE status NOT IN ('withdrawn','declined') ORDER BY id LIMIT 2").splitlines() if "|" in l]
+# Two open cases the test admin can file on, so both case pages load for them.
+CASES = [l.split("|") for l in sql("""SELECT c.id, c.name FROM cases c
+    JOIN case_assignments a ON a.case_id = c.id AND a.capability = 'upload_evidence'
+    JOIN users u ON u.id = a.user_id AND u.email = 'admin@mommysheart.org'
+    WHERE c.status NOT IN ('withdrawn','declined') ORDER BY c.id LIMIT 2""").splitlines() if "|" in l]
 log("cases: " + str([c[0] for c in CASES]))
 A, B = CASES[0][0], CASES[1][0]
 
@@ -85,8 +89,9 @@ def previous_site():
     # Case B as it will look after the switch: its folder is on the old site, so
     # this library does not have it, and it has invitations recorded there.
     sql(f"UPDATE cases SET drive_item_id = 'old-site-item-0001', documents_web_url = 'https://old.example/case' WHERE id = '{B}'")
-    uid = one("SELECT id FROM users ORDER BY id LIMIT 1")
-    sql(f"INSERT INTO case_document_permissions (case_id, user_id, folder_name, permission_id, role, email) VALUES ('{B}', '{uid}', 'Intake', 'old-perm-1', 'write', 'someone@example.org') ON CONFLICT DO NOTHING")
+    uid = one("SELECT id FROM users WHERE email = 'james.garcia@mommysheart.org'")
+    sql(f"DELETE FROM case_document_permissions WHERE case_id = '{B}'")
+    sql(f"INSERT INTO case_document_permissions (case_id, user_id, folder_name, permission_id, role, email) VALUES ('{B}', '{uid}', 'Intake', 'old-perm-1', 'write', 'someone@example.org') ")
     open_docs(B)
     body = page.inner_text("body")
     log("B before linking says unavailable: " + str("unavailable" in body.lower() or "does not have" in body.lower()))
