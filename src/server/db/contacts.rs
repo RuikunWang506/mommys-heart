@@ -23,6 +23,8 @@ struct ContactRow {
     mobile: String,
     address: String,
     job_title: String,
+    credentials: String,
+    secondary_email: String,
     organization_id: Option<String>,
     organization_name: Option<String>,
     types: Vec<String>,
@@ -50,6 +52,8 @@ impl From<ContactRow> for Contact {
             mobile: row.mobile,
             address: row.address,
             job_title: row.job_title,
+            credentials: row.credentials,
+            secondary_email: row.secondary_email,
             organization_id: row.organization_id.unwrap_or_default(),
             organization_name: row.organization_name.unwrap_or_default(),
             organization_archived: row.organization_archived.unwrap_or(false),
@@ -118,7 +122,7 @@ const SELECT_COLUMNS: &str = "c.id,
      CASE WHEN u.id IS NULL THEN c.phone ELSE u.phone END AS phone,
      c.mobile,
      CASE WHEN u.id IS NULL THEN c.address ELSE u.home_address END AS address,
-     c.job_title, c.organization_id,
+     c.job_title, c.credentials, c.secondary_email, c.organization_id,
      o.name AS organization_name, c.types, o.archived AS organization_archived,
      c.source, c.description, c.do_not_contact, c.archived,
      (c.user_id IS NOT NULL) AS account_linked, c.user_id,
@@ -128,7 +132,8 @@ const SELECT_COLUMNS: &str = "c.id,
 
 /// CRM-owned values only: account linkage and private account projections are withheld.
 const SAFE_SELECT_COLUMNS: &str = "c.id, c.first_name, c.last_name, c.preferred_name,
-     c.email, c.phone, c.mobile, c.address, c.job_title, c.organization_id,
+     c.email, c.phone, c.mobile, c.address, c.job_title,
+     c.credentials, c.secondary_email, c.organization_id,
      o.name AS organization_name, c.types, o.archived AS organization_archived,
      c.source, c.description, c.do_not_contact, c.archived,
      (c.user_id IS NOT NULL) AS account_linked,
@@ -194,6 +199,8 @@ pub async fn page(
                         OR c.last_name ILIKE '%' || $4 || '%'
                         OR c.preferred_name ILIKE '%' || $4 || '%'
                         OR c.email ILIKE '%' || $4 || '%'
+                        OR c.secondary_email ILIKE '%' || $4 || '%'
+                        OR c.credentials ILIKE '%' || $4 || '%'
                         OR c.phone ILIKE '%' || $4 || '%'
                         OR c.mobile ILIKE '%' || $4 || '%'
                         OR o.name ILIKE '%' || $4 || '%')";
@@ -283,6 +290,7 @@ pub async fn search_active(
                 OR c.preferred_name ILIKE $1
                 OR {PERSON_NAME_SQL} ILIKE $1
                 OR c.email ILIKE $1
+                OR c.secondary_email ILIKE $1
                 OR c.phone ILIKE $1
                 OR c.mobile ILIKE $1
                 OR o.name ILIKE $1)
@@ -341,8 +349,9 @@ async fn insert_in(
         "INSERT INTO contacts
              (id, first_name, last_name, preferred_name, email, phone, mobile,
               address, job_title, organization_id, user_id, types, source,
-              description, do_not_contact)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+              description, do_not_contact, credentials, secondary_email)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                 $16, $17)",
     )
     .bind(id)
     .bind(&input.first_name)
@@ -359,6 +368,8 @@ async fn insert_in(
     .bind(&input.source)
     .bind(&input.description)
     .bind(input.do_not_contact)
+    .bind(&input.credentials)
+    .bind(&input.secondary_email)
     .execute(&mut **tx)
     .await?;
     contact_properties::add_defaults_for_new_contact(tx, id).await?;
@@ -579,7 +590,8 @@ pub async fn update(
              address = CASE WHEN user_id IS NULL THEN $8 ELSE address END,
              job_title = $9,
              organization_id = $10, types = $11, source = $12, description = $13,
-             do_not_contact = $14, updated_at = now()
+             do_not_contact = $14, credentials = $15, secondary_email = $16,
+             updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -596,6 +608,8 @@ pub async fn update(
     .bind(&input.source)
     .bind(&input.description)
     .bind(input.do_not_contact)
+    .bind(&input.credentials)
+    .bind(&input.secondary_email)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {

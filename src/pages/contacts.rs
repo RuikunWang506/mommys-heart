@@ -42,9 +42,11 @@ impl ContactDraft {
             id: Some(contact.id.clone()),
             input: ContactInput {
                 full_name: contact.full_name.clone(),
+                credentials: contact.credentials.clone(),
                 title: contact.title.clone(),
                 organization: contact.organization.clone(),
                 email: contact.email.clone(),
+                secondary_email: contact.secondary_email.clone(),
                 phone: contact.phone.clone(),
                 address: contact.address.clone(),
                 website: contact.website.clone(),
@@ -173,13 +175,24 @@ fn DirectoryContactEditor(
                 </button>
             </div>
             <div class="grid gap-4 sm:grid-cols-2">
-                <label class="sm:col-span-2">
+                <label>
                     <span class=LABEL>"Full name *"</span>
                     <input
                         class=INPUT
                         prop:value=move || draft.get().input.full_name
                         on:input=move |event| {
                             draft.update(|draft| draft.input.full_name = event_target_value(&event))
+                        }
+                    />
+                </label>
+                <label>
+                    <span class=LABEL>"Credentials"</span>
+                    <input
+                        class=INPUT
+                        placeholder="MD, JD, LMSW\u{2026}"
+                        prop:value=move || draft.get().input.credentials
+                        on:input=move |event| {
+                            draft.update(|draft| draft.input.credentials = event_target_value(&event))
                         }
                     />
                 </label>
@@ -221,6 +234,18 @@ fn DirectoryContactEditor(
                         prop:value=move || draft.get().input.phone
                         on:input=move |event| {
                             draft.update(|draft| draft.input.phone = event_target_value(&event))
+                        }
+                    />
+                </label>
+                <label class="sm:col-span-2">
+                    <span class=LABEL>"Secondary email"</span>
+                    <input
+                        type="email"
+                        class=INPUT
+                        placeholder="A second address, such as a personal one"
+                        prop:value=move || draft.get().input.secondary_email
+                        on:input=move |event| {
+                            draft.update(|draft| draft.input.secondary_email = event_target_value(&event))
                         }
                     />
                 </label>
@@ -1036,6 +1061,7 @@ fn ContactsDirectory() -> impl IntoView {
             .into_iter()
             .map(|contact| {
                 let href = format!("/contacts/{}", contact.id);
+                let display_name = contact.name_with_credentials();
                 let subtitle = [contact.title.clone(), contact.organization.clone()]
                     .into_iter()
                     .filter(|value| !value.is_empty())
@@ -1075,7 +1101,7 @@ fn ContactsDirectory() -> impl IntoView {
                         href=href
                         attr:class="block rounded-card border border-slate-800 bg-slate-900 shadow-card p-4 hover:border-primary-500/40"
                     >
-                        <p class="font-medium text-slate-100">{contact.full_name}</p>
+                        <p class="font-medium text-slate-100">{display_name}</p>
                         <div class="mt-1 flex flex-wrap gap-1">
                             {archived.then(|| view! { <span class="rounded-full bg-slate-700/40 px-2 py-0.5 text-[0.68rem] text-slate-300">"Archived"</span> })}
                             {has_account.then(|| view! { <span class="rounded-full bg-primary-500/15 px-2 py-0.5 text-[0.68rem] text-primary-300">"Has account"</span> })}
