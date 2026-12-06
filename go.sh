@@ -37,7 +37,7 @@ run)
   python3 $UC/runner.py $UC/$steps $OUTD/shots $db 2>&1 | tee $OUTD/run.txt | tail -15
   ;;
 unittest)
-  cd $REPO && RUSTFLAGS='--cfg erase_components' cargo test --no-default-features --features ssr --lib category_picker 2>&1 | tail -25 | tee $OUTD/unittest.txt
+  cd $REPO && RUSTFLAGS='--cfg erase_components' cargo test --no-default-features --features ssr --lib ${1:-category_picker} 2>&1 | tail -25 | tee $OUTD/unittest.txt
   ;;
 out)
   cp /tmp/serve.log $OUTD/serve.log 2>/dev/null; tail -200 /tmp/build.log > $OUTD/build_tail.log 2>/dev/null
