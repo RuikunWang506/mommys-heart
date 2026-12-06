@@ -16,7 +16,7 @@ use crate::server_fns::contact_mail::{
 };
 use crate::server_fns::contacts::ContactType;
 use crate::server_fns::err_text;
-use crate::server_fns::organizations::{list_organizations, OrganizationFilters};
+use crate::server_fns::organizations::list_organization_options;
 use crate::server_fns::property_filters::{PropertyFacetScope, PropertyFilter, PropertySubject};
 use crate::state::AppState;
 
@@ -81,25 +81,12 @@ fn ContactMailWorkspace() -> impl IntoView {
     Effect::new(move |_| {
         spawn_local(async move {
             let categories_result = list_contact_categories().await;
-            let organizations_result = list_organizations(
-                OrganizationFilters {
-                    include_archived: true,
-                    ..Default::default()
-                },
-                0,
-                200,
-            )
-            .await;
+            let organizations_result = list_organization_options().await;
             if let Ok(items) = categories_result {
                 categories.set(items);
             }
-            if let Ok(page) = organizations_result {
-                organizations.set(
-                    page.items
-                        .into_iter()
-                        .map(|organization| (organization.id, organization.name))
-                        .collect(),
-                );
+            if let Ok(options) = organizations_result {
+                organizations.set(options);
             }
         });
     });

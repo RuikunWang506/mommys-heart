@@ -145,6 +145,25 @@ pub async fn page(
     Ok(Page { items, total })
 }
 
+/// Every organization as `(id, name)` for the "Any organization" filters:
+/// active ones first, then archived ones marked as such, each by name.
+///
+/// Not paged like [`page`], which caps at 200: a filter that silently leaves
+/// out the organizations late in the alphabet hides contacts that are there.
+/// `MAX_OPTIONS` is only a backstop against a runaway table.
+pub async fn options() -> Result<Vec<(String, String)>, sqlx::Error> {
+    const MAX_OPTIONS: i64 = 10_000;
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT id, CASE WHEN archived THEN name || ' (archived)' ELSE name END
+         FROM organizations
+         ORDER BY archived ASC, lower(name) ASC, id
+         LIMIT $1",
+    )
+    .bind(MAX_OPTIONS)
+    .fetch_all(pool())
+    .await
+}
+
 pub async fn get(id: &str) -> Result<Option<Organization>, sqlx::Error> {
     let row = sqlx::query_as::<_, OrganizationRow>(&format!(
         "SELECT {SELECT_COLUMNS} FROM organizations o WHERE o.id = $1"

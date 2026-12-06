@@ -23,7 +23,7 @@ use crate::server_fns::contact_directory::{
 use crate::server_fns::contact_rules::{contact_rule_guidance, RuleGuidance};
 use crate::server_fns::contacts::{ContactType, MAX_TYPES};
 use crate::server_fns::err_text;
-use crate::server_fns::organizations::{list_organizations, OrganizationFilters};
+use crate::server_fns::organizations::list_organization_options;
 use crate::server_fns::property_filters::{
     self, PropertyFacetScope, PropertyFilter, PropertySubject,
 };
@@ -870,17 +870,8 @@ fn ContactsDirectory() -> impl IntoView {
     Effect::new(move |_| {
         reload.track();
         spawn_local(async move {
-            let filters = OrganizationFilters {
-                include_archived: true,
-                ..Default::default()
-            };
-            if let Ok(page) = list_organizations(filters, 0, 200).await {
-                organizations.set(
-                    page.items
-                        .into_iter()
-                        .map(|item| (item.id, item.name))
-                        .collect(),
-                );
+            if let Ok(options) = list_organization_options().await {
+                organizations.set(options);
             }
         });
     });
