@@ -34,14 +34,20 @@ pub fn matches_category_query(label: &str, query: &str) -> bool {
 /// The text beside a category's checkbox in the picker.
 ///
 /// A top-level category heads its own section and is also the first checkbox
-/// in it, which read as the same name listed twice ("LEGAL" then "Legal").
-/// Ticking it files a contact under the category itself, with no particular
-/// subcategory, so it reads "Legal (general)".
-pub fn picker_item_label(category: &ContactCategory) -> String {
-    if category.parent_name.is_empty() {
-        format!("{} (general)", category.name)
-    } else {
+/// in it, which read as the same name listed twice ("LEGAL" then "Legal"), so
+/// it says what ticking it does:
+///
+/// - Filing a contact, it files them under the category itself with no
+///   particular subcategory: "Legal (general)".
+/// - Filtering, it matches everyone under the category, because filing someone
+///   under a subcategory files them under its parent too: "Legal (all)".
+pub fn picker_item_label(category: &ContactCategory, filtering: bool) -> String {
+    if !category.parent_name.is_empty() {
         category.name.clone()
+    } else if filtering {
+        format!("{} (all)", category.name)
+    } else {
+        format!("{} (general)", category.name)
     }
 }
 
@@ -72,6 +78,10 @@ pub fn CategoryPicker(
     #[prop(into, optional)]
     hidden: Signal<Vec<String>>,
     #[prop(optional)] class: &'static str,
+    /// The picker narrows a list rather than filing a contact, so a top-level
+    /// category stands for everyone under it.
+    #[prop(optional)]
+    filtering: bool,
 ) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let sections = move || {
@@ -134,7 +144,7 @@ pub fn CategoryPicker(
                                     .map(|category| {
                                         let id = category.id.clone();
                                         let checked_id = id.clone();
-                                        let item_label = picker_item_label(&category);
+                                        let item_label = picker_item_label(&category, filtering);
                                         view! {
                                             <label class="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
                                                 <input
@@ -257,12 +267,18 @@ mod tests {
 
     #[test]
     fn a_top_level_category_is_marked_general_under_its_own_heading() {
-        assert_eq!(picker_item_label(&category("Legal", "")), "Legal (general)");
+        assert_eq!(picker_item_label(&category("Legal", ""), false), "Legal (general)");
+    }
+
+    #[test]
+    fn a_top_level_category_in_a_filter_stands_for_everyone_under_it() {
+        assert_eq!(picker_item_label(&category("Legal", ""), true), "Legal (all)");
     }
 
     #[test]
     fn a_subcategory_keeps_its_own_name() {
-        assert_eq!(picker_item_label(&category("Family Law", "Legal")), "Family Law");
+        assert_eq!(picker_item_label(&category("Family Law", "Legal"), false), "Family Law");
+        assert_eq!(picker_item_label(&category("Family Law", "Legal"), true), "Family Law");
     }
 
     #[test]

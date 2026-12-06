@@ -480,6 +480,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                             <CategoryPicker
                                 categories=Signal::derive(move || categories.get())
                                 selected=category_ids
+                                filtering=true
                             />
                         </div>
                     </details>
