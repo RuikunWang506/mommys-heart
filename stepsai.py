@@ -169,8 +169,8 @@ def permissions():
         card.first.scroll_into_view_if_needed()
         shot(page, "ai_view_only", full=False)
     owner_email = sql(f"SELECT u.email FROM cases c JOIN users u ON u.id = c.owner_id WHERE c.id = '{CASE}'")
-    log("client owner is noah: " + str(owner_email == "noah.kim@example.com"))
-    if owner_email == "noah.kim@example.com":
-        open_case("noah.kim@example.com", "client123")
-        log("client sees AI cards: " + str(page.get_by_role("heading", name="AI Case Summary").count()))
+    open_case(owner_email, "client123")
+    log("client logged in at: " + page.url)
+    log("client sees AI cards: " + str(page.get_by_role("heading", name="AI Case Summary").count()) + ", proposed plan: " + str(page.get_by_role("heading", name="AI Proposed Action Plan").count()))
+    shot(page, "ai_client_view", full=False)
 section("permissions", permissions)
