@@ -17,22 +17,35 @@ const EARLIEST_BIRTH_YEAR: i32 = 1900;
 const PHONE_DIGITS: usize = 10;
 const SSN_DIGITS: usize = 9;
 
-/// The areas a volunteer can say they help with, in display order. Julianne's
-/// list: her client services (from the Sample Client Folder) plus the support
-/// roles the organization recruits for. Each one ticked also files the
-/// volunteer's contact under the matching "Volunteer Specialties" category, so
-/// staff can filter and email volunteers by specialty.
+/// The areas a volunteer can say they help with, in display order: the
+/// volunteer roles in Julianne's instructions for the contact database. Each
+/// one ticked also files the volunteer's contact under the matching "Volunteer
+/// Specialties" category, so staff can filter and email volunteers by it.
+/// Names use "and", never " / ": a slash is the category label's parent/child
+/// separator. Some contain commas, so a list of them is shown joined by "; ".
 pub const VOLUNTEER_SPECIALTIES: &[&str] = &[
+    "AI and Automation",
+    "Web Development and Technology",
+    "Social Media",
+    "Graphic Design",
+    "Video Production and Editing",
     "Legal",
-    "Social Services",
-    "Mental Health",
-    "Career Building",
-    "Supervised Visitation & Safe Exchange",
-    // "and", not " / ": a slash is the category label's parent/child separator.
-    "Accounting and Finance",
-    "Tech",
-    "Outreach & Events",
-    "Administration",
+    "Licensed Mental Health Professional",
+    "Mental Health Graduate Student or Intern",
+    "Social Work",
+    "Marketing",
+    "Grant Writing",
+    "Fundraising and Development",
+    "Public Relations and Communications",
+    "Community Outreach",
+    "Legislative Advocacy and Lobbying",
+    "Event Planning",
+    "Research and Data Analysis",
+    "Finance, Accounting, and Bookkeeping",
+    "Administrative Support",
+    "Human Resources and Volunteer Coordination",
+    "Program Development and Management",
+    "Translation and Interpretation",
     "Other",
 ];
 
@@ -54,8 +67,8 @@ pub fn normalize_specialties(values: &[String]) -> Vec<String> {
 /// whose subcategories are the specialties (created by migration 0051).
 pub const SPECIALTIES_CATEGORY_ID: &str = "cc-volunteer-specialties";
 
-/// The subcategory id for one specialty, e.g. "Outreach & Events" ->
-/// `cc-vs-outreach-events`. Matched by id rather than name, so the
+/// The subcategory id for one specialty, e.g. "Finance, Accounting, and
+/// Bookkeeping" -> `cc-vs-finance-accounting-and-bookkeeping`. Matched by id rather than name, so the
 /// organization can rename the category without breaking the link.
 pub fn specialty_category_id(specialty: &str) -> String {
     let mut slug = String::new();
@@ -410,25 +423,34 @@ mod specialty_tests {
     #[test]
     fn specialties_are_kept_in_list_order_once() {
         let picked = vec![
-            "tech".to_string(),
+            "grant writing".to_string(),
             "Legal".to_string(),
             "Legal".to_string(),
             "Astronaut".to_string(),
         ];
-        assert_eq!(normalize_specialties(&picked), vec!["Legal", "Tech"]);
+        assert_eq!(normalize_specialties(&picked), vec!["Legal", "Grant Writing"]);
     }
 
     #[test]
     fn category_ids_match_the_migration() {
         assert_eq!(specialty_category_id("Legal"), "cc-vs-legal");
+        assert_eq!(specialty_category_id("AI and Automation"), "cc-vs-ai-and-automation");
         assert_eq!(
-            specialty_category_id("Supervised Visitation & Safe Exchange"),
-            "cc-vs-supervised-visitation-safe-exchange"
+            specialty_category_id("Finance, Accounting, and Bookkeeping"),
+            "cc-vs-finance-accounting-and-bookkeeping"
         );
-        assert_eq!(
-            specialty_category_id("Accounting and Finance"),
-            "cc-vs-accounting-and-finance"
-        );
-        assert_eq!(specialty_category_id("Outreach & Events"), "cc-vs-outreach-events");
+    }
+
+    #[test]
+    fn every_specialty_has_its_own_category_id_and_no_slash() {
+        let mut ids: Vec<String> = VOLUNTEER_SPECIALTIES
+            .iter()
+            .map(|specialty| specialty_category_id(specialty))
+            .collect();
+        assert_eq!(ids.len(), 23);
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), VOLUNTEER_SPECIALTIES.len());
+        assert!(VOLUNTEER_SPECIALTIES.iter().all(|specialty| !specialty.contains('/')));
     }
 }

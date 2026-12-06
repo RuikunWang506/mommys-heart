@@ -3,7 +3,7 @@
 -- contact record so the Contacts directory can be searched, filtered and
 -- emailed by what volunteers do.
 --
--- 1. Specialties: a fixed list of areas a volunteer helps with (Legal, Tech,
+-- 1. Specialties: a fixed list of volunteer roles (Legal, Grant Writing,
 --    ...), ticked on the application and the profile. Each one ticked files the
 --    volunteer's contact under the matching "Volunteer Specialties"
 --    subcategory. The category ids are fixed so the organization can rename
@@ -28,16 +28,29 @@ SELECT 'cc-volunteer-specialties', 'Volunteer Specialties', NULL,
 ON CONFLICT DO NOTHING;
 
 INSERT INTO contact_categories (id, name, parent_id, ord) VALUES
-    ('cc-vs-legal', 'Legal', 'cc-volunteer-specialties', 0),
-    ('cc-vs-social-services', 'Social Services', 'cc-volunteer-specialties', 1),
-    ('cc-vs-mental-health', 'Mental Health', 'cc-volunteer-specialties', 2),
-    ('cc-vs-career-building', 'Career Building', 'cc-volunteer-specialties', 3),
-    ('cc-vs-supervised-visitation-safe-exchange', 'Supervised Visitation & Safe Exchange', 'cc-volunteer-specialties', 4),
-    ('cc-vs-accounting-and-finance', 'Accounting and Finance', 'cc-volunteer-specialties', 5),
-    ('cc-vs-tech', 'Tech', 'cc-volunteer-specialties', 6),
-    ('cc-vs-outreach-events', 'Outreach & Events', 'cc-volunteer-specialties', 7),
-    ('cc-vs-administration', 'Administration', 'cc-volunteer-specialties', 8),
-    ('cc-vs-other', 'Other', 'cc-volunteer-specialties', 9)
+    ('cc-vs-ai-and-automation', 'AI and Automation', 'cc-volunteer-specialties', 0),
+    ('cc-vs-web-development-and-technology', 'Web Development and Technology', 'cc-volunteer-specialties', 1),
+    ('cc-vs-social-media', 'Social Media', 'cc-volunteer-specialties', 2),
+    ('cc-vs-graphic-design', 'Graphic Design', 'cc-volunteer-specialties', 3),
+    ('cc-vs-video-production-and-editing', 'Video Production and Editing', 'cc-volunteer-specialties', 4),
+    ('cc-vs-legal', 'Legal', 'cc-volunteer-specialties', 5),
+    ('cc-vs-licensed-mental-health-professional', 'Licensed Mental Health Professional', 'cc-volunteer-specialties', 6),
+    ('cc-vs-mental-health-graduate-student-or-intern', 'Mental Health Graduate Student or Intern', 'cc-volunteer-specialties', 7),
+    ('cc-vs-social-work', 'Social Work', 'cc-volunteer-specialties', 8),
+    ('cc-vs-marketing', 'Marketing', 'cc-volunteer-specialties', 9),
+    ('cc-vs-grant-writing', 'Grant Writing', 'cc-volunteer-specialties', 10),
+    ('cc-vs-fundraising-and-development', 'Fundraising and Development', 'cc-volunteer-specialties', 11),
+    ('cc-vs-public-relations-and-communications', 'Public Relations and Communications', 'cc-volunteer-specialties', 12),
+    ('cc-vs-community-outreach', 'Community Outreach', 'cc-volunteer-specialties', 13),
+    ('cc-vs-legislative-advocacy-and-lobbying', 'Legislative Advocacy and Lobbying', 'cc-volunteer-specialties', 14),
+    ('cc-vs-event-planning', 'Event Planning', 'cc-volunteer-specialties', 15),
+    ('cc-vs-research-and-data-analysis', 'Research and Data Analysis', 'cc-volunteer-specialties', 16),
+    ('cc-vs-finance-accounting-and-bookkeeping', 'Finance, Accounting, and Bookkeeping', 'cc-volunteer-specialties', 17),
+    ('cc-vs-administrative-support', 'Administrative Support', 'cc-volunteer-specialties', 18),
+    ('cc-vs-human-resources-and-volunteer-coordination', 'Human Resources and Volunteer Coordination', 'cc-volunteer-specialties', 19),
+    ('cc-vs-program-development-and-management', 'Program Development and Management', 'cc-volunteer-specialties', 20),
+    ('cc-vs-translation-and-interpretation', 'Translation and Interpretation', 'cc-volunteer-specialties', 21),
+    ('cc-vs-other', 'Other', 'cc-volunteer-specialties', 22)
 ON CONFLICT DO NOTHING;
 
 UPDATE contacts c

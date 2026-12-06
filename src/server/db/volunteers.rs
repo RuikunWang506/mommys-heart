@@ -357,9 +357,9 @@ pub async fn save_details(
 
     contacts::sync_volunteer_profile_in(&mut tx, user_id, &volunteer_role, actor).await?;
 
-    let new_specialties = details.specialties.join(", ");
+    let new_specialties = details.specialties.join("; ");
     let changes = [
-        ("volunteer specialties", specialties.join(", "), &new_specialties),
+        ("volunteer specialties", specialties.join("; "), &new_specialties),
         ("volunteer skills", skills_focus, &details.skills_focus),
         ("volunteer role", volunteer_role, &details.volunteer_role),
         (
@@ -753,8 +753,8 @@ pub async fn set_specialties(
             user_id,
             actor,
             "volunteer specialties",
-            &current.join(", "),
-            &specialties.join(", "),
+            &current.join("; "),
+            &specialties.join("; "),
         )
         .await?;
     }

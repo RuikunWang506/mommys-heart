@@ -361,7 +361,7 @@ fn ApplicationCard(
     let name = item.name.clone();
     let email = item.email.clone();
     let skills_focus = item.skills_focus.clone();
-    let specialties = item.specialties.join(", ");
+    let specialties = item.specialties.join("; ");
     let agreed_at = item.agreed_at.clone();
     let note = RwSignal::new(String::new());
     let change_email = RwSignal::new(false);

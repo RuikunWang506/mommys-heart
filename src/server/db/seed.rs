@@ -125,7 +125,7 @@ async fn seed() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     ""
                 })
                 .bind(if signed {
-                    vec!["Legal".to_string(), "Social Services".to_string()]
+                    vec!["Legal".to_string(), "Social Work".to_string()]
                 } else {
                     Vec::new()
                 })

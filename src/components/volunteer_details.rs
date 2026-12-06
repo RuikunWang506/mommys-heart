@@ -263,7 +263,7 @@ pub fn VolunteerDetailsPanel(
                         <span class=LABEL_CLASS>"Areas they help with"</span>
                         <span class="flex items-center gap-2">
                             <span class=if d.specialties.is_empty() { "text-sm text-slate-500 italic" } else { "text-sm text-slate-200" }>
-                                {if d.specialties.is_empty() { "Not provided".to_string() } else { d.specialties.join(", ") }}
+                                {if d.specialties.is_empty() { "Not provided".to_string() } else { d.specialties.join("; ") }}
                             </span>
                             <Show when=move || can_edit_specialties && !editing_specialties.get()>
                                 <button
