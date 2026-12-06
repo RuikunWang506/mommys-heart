@@ -31,6 +31,20 @@ pub fn matches_category_query(label: &str, query: &str) -> bool {
     query.is_empty() || label.to_lowercase().contains(&query)
 }
 
+/// The text beside a category's checkbox in the picker.
+///
+/// A top-level category heads its own section and is also the first checkbox
+/// in it, which read as the same name listed twice ("LEGAL" then "Legal").
+/// Ticking it files a contact under the category itself, with no particular
+/// subcategory, so it reads "Legal (general)".
+pub fn picker_item_label(category: &ContactCategory) -> String {
+    if category.parent_name.is_empty() {
+        format!("{} (general)", category.name)
+    } else {
+        category.name.clone()
+    }
+}
+
 /// The text box that narrows a long category list as you type.
 #[component]
 pub fn CategoryQueryInput(query: RwSignal<String>) -> impl IntoView {
@@ -120,6 +134,7 @@ pub fn CategoryPicker(
                                     .map(|category| {
                                         let id = category.id.clone();
                                         let checked_id = id.clone();
+                                        let item_label = picker_item_label(&category);
                                         view! {
                                             <label class="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
                                                 <input
@@ -131,7 +146,7 @@ pub fn CategoryPicker(
                                                         selected.update(|ids| toggle_id(ids, &id, checked));
                                                     }
                                                 />
-                                                <span>{category.name.clone()}</span>
+                                                <span>{item_label}</span>
                                             </label>
                                         }
                                     })
@@ -228,7 +243,27 @@ pub fn RuleGroupSelector(
 
 #[cfg(test)]
 mod tests {
-    use super::matches_category_query;
+    use super::{matches_category_query, picker_item_label};
+    use crate::server_fns::contact_directory::ContactCategory;
+
+    fn category(name: &str, parent_name: &str) -> ContactCategory {
+        ContactCategory {
+            id: format!("cc-{name}"),
+            name: name.to_string(),
+            parent_id: (!parent_name.is_empty()).then(|| format!("cc-{parent_name}")),
+            parent_name: parent_name.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_top_level_category_is_marked_general_under_its_own_heading() {
+        assert_eq!(picker_item_label(&category("Legal", "")), "Legal (general)");
+    }
+
+    #[test]
+    fn a_subcategory_keeps_its_own_name() {
+        assert_eq!(picker_item_label(&category("Family Law", "Legal")), "Family Law");
+    }
 
     #[test]
     fn empty_query_keeps_everything() {
