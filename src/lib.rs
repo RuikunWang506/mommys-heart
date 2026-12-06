@@ -21,6 +21,7 @@ pub mod components {
     pub mod admin_user_card;
     pub mod admin_volunteers;
     pub mod autosave;
+    pub mod case_ai_summary;
     pub mod case_contacts;
     pub mod case_number;
     pub mod case_overview;

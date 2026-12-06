@@ -32,7 +32,14 @@ struct PlanRow {
 }
 
 #[component]
-pub fn CasePlanCard(case_id: String, can_edit: bool, can_note: bool) -> impl IntoView {
+pub fn CasePlanCard(
+    case_id: String,
+    can_edit: bool,
+    can_note: bool,
+    /// Reload whenever this changes, e.g. after an AI proposal is approved.
+    #[prop(optional)]
+    refresh: Option<RwSignal<u32>>,
+) -> impl IntoView {
     let state = expect_context::<AppState>();
     let viewer_id = StoredValue::new(
         state
@@ -71,6 +78,15 @@ pub fn CasePlanCard(case_id: String, can_edit: bool, can_note: bool) -> impl Int
         })
     };
     reload();
+    if let Some(refresh) = refresh {
+        Effect::new(move |seen: Option<u32>| {
+            let now = refresh.get();
+            if seen.is_some_and(|seen| seen != now) {
+                reload();
+            }
+            now
+        });
+    }
     if can_edit {
         let case_id = case_sv.get_value();
         spawn_local(async move {

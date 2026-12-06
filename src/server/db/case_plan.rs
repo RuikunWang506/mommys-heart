@@ -127,7 +127,32 @@ pub async fn add_action(
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool().begin().await?;
     audit::set_actor_in_transaction(&mut tx, actor_user_id).await?;
-    let action_id = ids::next(&mut *tx, "pa").await?;
+    add_action_in(
+        &mut tx,
+        case_id,
+        title,
+        assignee,
+        follow_up_on,
+        actor_user_id,
+        actor,
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// Add an action and its first task inside the caller's transaction, returning
+/// the action's id. Used directly when the action comes from an approved AI
+/// proposal, so the approval and the plan entry are written together.
+pub async fn add_action_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    case_id: &str,
+    title: &str,
+    assignee: &PlanAssignee,
+    follow_up_on: &str,
+    actor_user_id: &str,
+    actor: &str,
+) -> Result<String, sqlx::Error> {
+    let action_id = ids::next(&mut **tx, "pa").await?;
     sqlx::query(
         "INSERT INTO case_plan_actions (id, case_id, title, added_by_id, added_by_name, added_on)
          VALUES ($1, $2, $3, $4, $5, $6::date)",
@@ -138,9 +163,9 @@ pub async fn add_action(
     .bind(actor_user_id)
     .bind(actor)
     .bind(today())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    let task_id = ids::next(&mut *tx, "pt").await?;
+    let task_id = ids::next(&mut **tx, "pt").await?;
     sqlx::query(
         "INSERT INTO case_tasks (id, action_id, assignee_id, assignee_name, follow_up_on)
          VALUES ($1, $2, $3, $4, NULLIF($5, '')::date)",
@@ -150,10 +175,10 @@ pub async fn add_action(
     .bind(&assignee.id)
     .bind(&assignee.name)
     .bind(follow_up_on)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     audit::record_in_transaction_with_visibility(
-        &mut tx,
+        tx,
         audit::Entity::Case,
         case_id,
         actor,
@@ -163,7 +188,7 @@ pub async fn add_action(
         Visibility::VolunteerOnly,
     )
     .await?;
-    tx.commit().await
+    Ok(action_id)
 }
 
 pub async fn task_owner(task_id: &str) -> Result<Option<TaskOwner>, sqlx::Error> {
