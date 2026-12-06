@@ -153,11 +153,11 @@ impl From<VolunteerRow> for VolunteerApplication {
 /// The columns every ordinary read selects. `ssn` is absent by design.
 const SELECT_COLUMNS: &str =
     "status, agreement_version, agreed_at, decided_by_name, decision_note, decided_at,
-     specialties, skills_focus, volunteer_role, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+     skills_focus, volunteer_role, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
      (ssn <> '') AS has_ssn, phone, home_address, emergency_first_name, emergency_last_name,
      emergency_relationship, emergency_phone, legal_name, signature_name,
      signer_is_guardian, guardian_name, guardian_relationship, guardian_email, signed_at,
-     electronic_consent, resume_file_name, resume_size_bytes, resume_uploaded_at";
+     electronic_consent, resume_file_name, resume_size_bytes, resume_uploaded_at, specialties";
 
 /// One person's volunteer record, or `None` if they have never applied.
 pub async fn get(user_id: &str) -> Result<Option<VolunteerApplication>, sqlx::Error> {

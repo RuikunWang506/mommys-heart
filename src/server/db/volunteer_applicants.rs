@@ -552,19 +552,19 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
     sqlx::query(
         "INSERT INTO volunteers (
              user_id, status, agreement_version, agreed_at, decided_by, decided_by_name,
-             decision_note, decided_at, skills_focus, date_of_birth, ssn, phone,
+             decision_note, decided_at, skills_focus, specialties, date_of_birth, ssn, phone,
              emergency_first_name, emergency_last_name, emergency_relationship,
              emergency_phone, volunteer_role, legal_name, signature_name,
              signer_is_guardian, guardian_name, guardian_relationship, guardian_email,
-             electronic_consent, signed_at, home_address, specialties
+             electronic_consent, signed_at, home_address
          )
          SELECT $1, 'approved', a.agreement_version, a.agreed_at, a.decided_by,
-                a.decided_by_name, a.decision_note, a.decided_at, a.skills_focus,
+                a.decided_by_name, a.decision_note, a.decided_at, a.skills_focus, a.specialties,
                 a.date_of_birth, a.ssn, a.phone, a.emergency_first_name,
                 a.emergency_last_name, a.emergency_relationship, a.emergency_phone,
                 a.volunteer_role, a.legal_name, a.signature_name, a.signer_is_guardian,
                 a.guardian_name, a.guardian_relationship, a.guardian_email,
-                a.electronic_consent, a.signed_at, a.home_address, a.specialties
+                a.electronic_consent, a.signed_at, a.home_address
          FROM volunteer_applicants a WHERE a.id = $2",
     )
     .bind(&user_id)
