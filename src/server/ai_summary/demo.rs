@@ -223,7 +223,11 @@ fn first_sentence(text: &str) -> Option<String> {
     let end = text
         .char_indices()
         .find(|(i, c)| {
-            matches!(c, '.' | '!' | '?') && *i >= 20 && !(*c == '.' && ends_with_abbreviation(&text[..*i]))
+            let ends_word = text[*i + 1..].chars().next().is_none_or(char::is_whitespace);
+            matches!(c, '.' | '!' | '?')
+                && *i >= 20
+                && ends_word
+                && !(*c == '.' && ends_with_abbreviation(&text[..*i]))
         })
         .map(|(i, _)| i + 1)
         .unwrap_or(text.len());
@@ -232,16 +236,15 @@ fn first_sentence(text: &str) -> Option<String> {
 }
 
 /// Whether the word before a full stop is an abbreviation ("No.", "St.",
-/// "P.O."), so the stop doesn't end the sentence.
+/// "P.O."), so the stop doesn't end the sentence. A stop inside a word
+/// ("P.O.", "U.S.") never ends one either.
 fn ends_with_abbreviation(before: &str) -> bool {
     const ABBREVIATIONS: &[&str] = &[
         "no", "nos", "st", "ave", "rd", "apt", "dr", "mr", "mrs", "ms", "jr", "sr", "inc", "vs",
         "dept", "approx", "ft", "mt", "e.g", "i.e", "u.s", "p.o",
     ];
     let word = before.rsplit(' ').next().unwrap_or("").trim_start_matches(['(', '"']);
-    let word = word.to_lowercase();
-    word.chars().count() == 1 && word.chars().all(|c| c.is_alphabetic())
-        || ABBREVIATIONS.contains(&word.as_str())
+    ABBREVIATIONS.contains(&word.to_lowercase().as_str())
 }
 
 fn title_case_first(text: &str) -> String {
@@ -293,6 +296,10 @@ mod tests {
         assert_eq!(
             first_sentence("Mail goes to P.O. Box 200 until the move. Then home.").as_deref(),
             Some("Mail goes to P.O. Box 200 until the move.")
+        );
+        assert_eq!(
+            first_sentence("The order names only Agency A. She wants weekly visits.").as_deref(),
+            Some("The order names only Agency A.")
         );
     }
 
