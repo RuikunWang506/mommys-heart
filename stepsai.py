@@ -32,7 +32,7 @@ def setup():
     sql(f"DELETE FROM case_ai_summaries WHERE case_id = '{CASE}'")
     add_note("n-ai-1", "2026-10-09", "telephone_call", ["legal"],
         "Check in about missed supervised visits.",
-        f"{FIRST} said Agency A ended its supervised visitation program on Sep 30 and she has missed three visits. She said she just wants to see her kids every week again. Call her back at (555) 010-4400.",
+        f"{FIRST} said Agency A ended Maya Testperson's supervised visits on Sep 30, and {LAST}'s order names only Agency A. She said she just wants to see her kids every week again. Call her back at (555) 010-4400.",
         "", "Explained the options and asked for a copy of the order.", "Client agreed to send the order.",
         "The order names only Agency A.", "elevated", "Visits are being missed every week.",
         "Ask the supervising attorney about modifying the visitation order.", "Phone call about visitation.")
@@ -51,7 +51,7 @@ def setup():
     base = int(n or 0)
     for i, (k, v) in enumerate([("Main legal issue", "Custody or visitation"), ("Court type", "Family Court"),
                                 ("Court location", "Springfield family court on Main St"), ("Client full name", f"{FIRST} {LAST}"), ("Child 1 name", "Maya Testperson"), ("Child's school name", "Brookfield Elementary")]):
-        sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {base + i + 1}, 'Questionnaire: General intake', '{k}', $q${v}$q$)")
+        sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {base + i + 1}, 'Questionnaire: General intake', $k${k}$k$, $q${v}$q$)")
 section("setup", setup)
 
 def open_case(email, pw):
