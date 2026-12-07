@@ -8,7 +8,7 @@
 
 use serde::Deserialize;
 
-use super::sources::{mask_contacts, valid_date};
+use super::sources::{mask_details, valid_date};
 use crate::server_fns::case_ai_summary::{
     AiActionDetail, AiArea, AiBasis, AiPoint, AiPriority, AiSection, AiSectionKind,
 };
@@ -60,6 +60,13 @@ struct RawReply {
 }
 
 pub fn parse(raw: &str, known_ids: &[String]) -> Result<Generated, String> {
+    let raw = raw.trim();
+    // JSON mode should return bare JSON, but tolerate a ```json fence.
+    let raw = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .and_then(|r| r.trim_end().strip_suffix("```"))
+        .unwrap_or(raw);
     let reply: RawReply = serde_json::from_str(raw.trim())
         .map_err(|e| format!("The AI reply was not in the expected format ({e})."))?;
     let mut dropped = 0;
@@ -193,7 +200,7 @@ pub fn default_reviewer(area: AiArea) -> &'static str {
 /// Trim, collapse whitespace, mask contact details and cap the length.
 fn clean(text: &str, max: usize) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let masked = mask_contacts(&collapsed);
+    let masked = mask_details(&collapsed);
     if masked.chars().count() <= max {
         masked
     } else {

@@ -8,8 +8,9 @@
 //! (names, contact details, dates of birth, ID and docket numbers) are left
 //! out, the client's own name is replaced with "the client", the names of
 //! other people on the case (household members, the other party, contacts)
-//! are replaced with "[name removed]", and email addresses and phone numbers
-//! are masked wherever they appear in free text.
+//! are replaced with "[name removed]", and email addresses, phone numbers,
+//! street addresses, dates of birth and case or ID numbers are masked
+//! wherever they appear in free text.
 
 use sha2::{Digest, Sha256};
 
@@ -523,7 +524,7 @@ impl Names {
 /// Mask emails and phone numbers, replace the client's names with "the
 /// client" and other people's names with "[name removed]".
 pub fn redact(text: &str, names: &Names) -> String {
-    let mut out = mask_contacts(text);
+    let mut out = mask_details(text);
     for (name, replacement) in &names.entries {
         out = replace_word(&out, name, replacement);
     }
@@ -600,7 +601,7 @@ pub fn mask_contacts(text: &str) -> String {
             }
             if j > i {
                 let run: String = chars[i..j].iter().collect();
-                if digits >= 7 && !is_date_like(&run) {
+                if digits >= 7 && !is_date_like(&run) && !is_year_span(&run) {
                     out.push_str("[phone removed]");
                 } else {
                     out.push_str(&run);
@@ -616,6 +617,167 @@ pub fn mask_contacts(text: &str) -> String {
 }
 
 /// "2026-11-12", "11/12/2026" and the like, which are not phone numbers.
+/// Everything free text can carry that identifies someone, apart from names:
+/// emails, phone numbers, street addresses, dates of birth and case or ID
+/// numbers.
+pub fn mask_details(text: &str) -> String {
+    mask_identifiers(&mask_contacts(text))
+}
+
+const STREET_SUFFIXES: &[&str] = &[
+    "street", "st", "avenue", "ave", "road", "rd", "boulevard", "blvd", "lane", "ln", "drive",
+    "dr", "place", "pl", "ct", "way", "terrace", "ter", "parkway", "pkwy", "highway",
+    "hwy", "circle", "cir", "square", "sq", "plaza", "turnpike", "tpke",
+];
+const UNIT_WORDS: &[&str] = &["apt", "apartment", "unit", "suite", "ste", "fl", "floor", "room"];
+const BIRTH_WORDS: &[&str] = &["born", "dob", "d.o.b", "birthday", "birthdate"];
+const BIRTH_FILLERS: &[&str] = &["on", "in", "is", "was", "of", ":", "-"];
+const ID_WORDS: &[&str] = &[
+    "docket", "index", "file", "no", "number", "id", "#", "case", "ssn", "a-number",
+];
+const MONTHS: &[&str] = &[
+    "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june",
+    "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov",
+    "november", "dec", "december",
+];
+
+/// A word with its surrounding punctuation taken off, lower-cased.
+fn bare(word: &str) -> String {
+    word.trim()
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '#')
+        .to_lowercase()
+}
+
+fn digit_count(word: &str) -> usize {
+    word.chars().filter(char::is_ascii_digit).count()
+}
+
+/// A word that looks like a case, docket, index or ID number: four or more
+/// digits joined with letters, dashes or slashes ("F-1234-25", "123456/2026",
+/// "V12345"), but not a date, an amount or a year on its own.
+fn is_id_like(word: &str) -> bool {
+    let core = word.trim().trim_matches(|c: char| !c.is_alphanumeric());
+    // Amounts, times and lists of numbers are not IDs.
+    if word.contains('$') || core.contains([',', ':']) || digit_count(core) < 4 || is_date_like(core) {
+        return false;
+    }
+    if is_year_span(core) {
+        return false;
+    }
+    let joined = core.contains('-') || core.contains('/');
+    let has_letter = core.chars().any(|c| c.is_ascii_alphabetic());
+    // "10/09" or "9/30" is a date without the year.
+    let short_date = core.split('/').count() == 2
+        && core.split('/').all(|g| (1..=2).contains(&g.len()) && g.chars().all(|c| c.is_ascii_digit()));
+    !short_date && (joined || has_letter)
+}
+
+/// Replace `words[start..end]` with `label`, keeping the last word's trailing
+/// punctuation and spacing.
+fn collapse(words: &mut [String], start: usize, end: usize, label: &str) {
+    let last = &words[end - 1];
+    let core_end = last.trim_end().trim_end_matches(|c: char| !c.is_alphanumeric()).len();
+    let tail = last[core_end..].to_string();
+    words[start] = format!("{label}{tail}");
+    for word in &mut words[start + 1..end] {
+        word.clear();
+    }
+}
+
+/// Mask street addresses, dates of birth and case or ID numbers in free text.
+pub fn mask_identifiers(text: &str) -> String {
+    let mut words: Vec<String> = text
+        .split_inclusive(char::is_whitespace)
+        .map(str::to_string)
+        .collect();
+    let n = words.len();
+    let mut i = 0;
+    while i < n {
+        let word = bare(&words[i]);
+
+        // "12 Example Street, Apt 3" and "12B N. Main Ave"
+        let is_house_number = {
+            let w = words[i].trim();
+            let digits = w.chars().take_while(char::is_ascii_digit).count();
+            digits > 0 && digits <= 6 && w.chars().skip(digits).all(|c| c.is_ascii_alphabetic()) && w.len() - digits <= 1
+        };
+        if is_house_number {
+            let mut j = i + 1;
+            let mut name_words = 0;
+            while j < n && name_words < 4 {
+                let raw = words[j].trim();
+                if STREET_SUFFIXES.contains(&bare(raw).as_str()) && name_words > 0 {
+                    break;
+                }
+                if raw.chars().next().is_some_and(char::is_uppercase) {
+                    name_words += 1;
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if j < n && name_words > 0 && STREET_SUFFIXES.contains(&bare(&words[j]).as_str()) {
+                let mut end = j + 1;
+                if end < n && (UNIT_WORDS.contains(&bare(&words[end]).as_str()) || words[end].trim().starts_with('#')) {
+                    end += if words[end].trim().len() > 1 && words[end].trim().starts_with('#') { 1 } else { 2 };
+                    end = end.min(n);
+                }
+                collapse(&mut words, i, end, "[address removed]");
+                i = end;
+                continue;
+            }
+        }
+
+        // "PO Box 123" / "P.O. Box 123"
+        if (word == "po" || word == "p.o") && i + 2 < n && bare(&words[i + 1]) == "box" && digit_count(&words[i + 2]) > 0 {
+            collapse(&mut words, i, i + 3, "[address removed]");
+            i += 3;
+            continue;
+        }
+
+        // "born March 3, 1990", "DOB: 03/14/1990", "date of birth is 3/14/90"
+        let birth_trigger = BIRTH_WORDS.contains(&word.as_str())
+            || (word == "birth" && i >= 1 && bare(&words[i - 1]) == "of");
+        if birth_trigger {
+            let mut j = i + 1;
+            while j < n && BIRTH_FILLERS.contains(&bare(&words[j]).as_str()) {
+                j += 1;
+            }
+            let start = j;
+            while j < n && j < start + 3 {
+                let w = bare(&words[j]);
+                if digit_count(&w) > 0 || MONTHS.contains(&w.as_str()) {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if j > start {
+                collapse(&mut words, start, j, "[date of birth removed]");
+                i = j;
+                continue;
+            }
+        }
+
+        // "Docket #F-1234-25", "Index No. 123456/2026", or any ID-like word.
+        let after_id_word = i >= 1 && ID_WORDS.contains(&bare(&words[i - 1]).as_str());
+        if is_id_like(&words[i]) || (after_id_word && digit_count(&words[i]) >= 3 && !is_date_like(bare(&words[i]).as_str())) {
+            collapse(&mut words, i, i + 1, "[number removed]");
+        }
+        i += 1;
+    }
+    words.concat()
+}
+
+/// A span of years, like a school year "2025-2026".
+fn is_year_span(run: &str) -> bool {
+    let years = run.trim().split(['-', '/']).map(str::trim).collect::<Vec<_>>();
+    years.len() == 2
+        && years.iter().all(|y| {
+            y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()) && (y.starts_with("19") || y.starts_with("20"))
+        })
+}
+
 fn is_date_like(run: &str) -> bool {
     let groups: Vec<&str> = run.trim().split(['-', '/', '.']).collect();
     if groups.len() != 3 || !groups.iter().all(|g| !g.is_empty() && g.chars().all(|c| c.is_ascii_digit())) {
@@ -735,6 +897,35 @@ mod tests {
             mask_contacts("Hearing 2026-11-12, rent $1,250, 3 kids"),
             "Hearing 2026-11-12, rent $1,250, 3 kids"
         );
+    }
+
+    #[test]
+    fn addresses_birth_dates_and_case_numbers_are_masked() {
+        assert_eq!(
+            mask_identifiers("She moved to 12 Example Street, Apt 3B last week."),
+            "She moved to [address removed] last week."
+        );
+        assert_eq!(
+            mask_identifiers("Mail goes to P.O. Box 100 for now"),
+            "Mail goes to [address removed] for now"
+        );
+        assert_eq!(mask_identifiers("Office at 45 W. Main Ave."), "Office at [address removed].");
+        assert_eq!(
+            mask_identifiers("DOB: 03/14/1990. The child was born March 3, 2019 in Queens."),
+            "DOB: [date of birth removed]. The child was born [date of birth removed] in Queens."
+        );
+        assert_eq!(
+            mask_identifiers("Docket #F-1234-25 and Index No. 123456/2026, case V12345."),
+            "Docket [number removed] and Index No. [number removed], case [number removed]."
+        );
+    }
+
+    #[test]
+    fn ordinary_numbers_and_dates_are_kept() {
+        assert_eq!(mask_details("the 2025-2026 school year"), "the 2025-2026 school year");
+        let text = "Hearing on 2026-11-12 and 10/09, 3 visits to Family Court, rent $1,200-$1,500 in 2026, the 2025-2026 school year, meeting 10:30-11:30, 2 kids aged 4 and 7.";
+        assert_eq!(mask_identifiers(text), text);
+        assert_eq!(mask_identifiers("Called 5 times about 2 Main concerns"), "Called 5 times about 2 Main concerns");
     }
 
     #[test]
