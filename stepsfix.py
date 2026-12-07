@@ -59,7 +59,10 @@ def case_picker():
     for dy in range(20, int(bb["height"]) - 5, 20):
         page.mouse.move(x, bb["y"] + dy); page.wait_for_timeout(40)
     page.mouse.up(); page.wait_for_timeout(500)
-    log(f"after scrollbar drag: list visible={lst.is_visible()}, scrollTop={lst.evaluate('el => el.scrollTop') if lst.is_visible() else 'n/a'}, focused={page.evaluate('document.activeElement && (document.activeElement.getAttribute(\"role\") || document.activeElement.tagName)')}")
+    focused = page.evaluate("document.activeElement && (document.activeElement.getAttribute('role') || document.activeElement.tagName)")
+    vis = lst.is_visible()
+    top = lst.evaluate("el => el.scrollTop") if vis else "n/a"
+    log(f"after scrollbar drag: list visible={vis}, scrollTop={top}, focused={focused}")
     # Wheel-scroll to the bottom, tick the last options, then the first again.
     lst.hover(); page.mouse.wheel(0, 5000); page.wait_for_timeout(500)
     top_before = lst.evaluate("el => el.scrollTop")
