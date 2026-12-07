@@ -38,7 +38,7 @@ def setup():
         "Ask the supervising attorney about modifying the visitation order.", "Phone call about visitation.")
     add_note("n-ai-2", "2026-10-17", "outside_provider_communication", ["legal", "child_family_services"],
         "Confirm a replacement visitation provider.", "",
-        "Agency B confirmed by email that it can provide comparable weekly supervision.",
+        f"Agency B confirmed by email that it can provide comparable weekly supervision for Maya Testperson. {LAST}'s order still names Agency A; Maya's teacher at Brookfield Elementary was told.",
         "Emailed Agency B and received written confirmation.", "Agency B can start in two weeks.", "",
         "routine", "", "Share Agency B's confirmation with the attorney.", "Provider confirmed.")
     add_note("n-ai-3", "2026-10-20", "telephone_call", ["benefits_public_assistance", "housing"],
@@ -50,7 +50,7 @@ def setup():
     n = sql(f"SELECT coalesce(max(ord), 0) FROM case_properties WHERE case_id = '{CASE}' AND visibility = 'volunteer_only'")
     base = int(n or 0)
     for i, (k, v) in enumerate([("Main legal issue", "Custody or visitation"), ("Court type", "Family Court"),
-                                ("Court location", "Springfield family court on Main St"), ("Client full name", f"{FIRST} {LAST}")]):
+                                ("Court location", "Springfield family court on Main St"), ("Client full name", f"{FIRST} {LAST}"), ("Child 1 name", "Maya Testperson"), ("Child's school name", "Brookfield Elementary")]):
         sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {base + i + 1}, 'Questionnaire: General intake', '{k}', $q${v}$q$)")
 section("setup", setup)
 
@@ -83,7 +83,8 @@ def generate():
     stored = sql(f"SELECT status || '|' || generator || '|' || version FROM case_ai_summaries WHERE case_id = '{CASE}'")
     log("stored: " + stored)
     blob = sql(f"SELECT sections || sources FROM case_ai_summaries WHERE case_id = '{CASE}'")
-    log("stored text has first name: " + str(FIRST.lower() in blob.lower()) + ", has last name: " + str(LAST.lower() in blob.lower()) + ", has phone: " + str("4400" in blob))
+    log("stored text has first name: " + str(FIRST.lower() in blob.lower()) + ", has last name: " + str(LAST.lower() in blob.lower()) + ", has phone: " + str("4400" in blob) + ", has child name: " + str("maya" in blob.lower() or "testperson" in blob.lower()) + ", has school: " + str("brookfield" in blob.lower()))
+    log("masking markers in stored text: " + str(blob.count("[name removed]")) + " name, " + str(blob.lower().count("the client")) + " client")
     log("actions: " + sql(f"SELECT ord || ' ' || title || ' [' || decision || ']' FROM case_ai_actions WHERE case_id = '{CASE}' ORDER BY ord"))
 section("generate", generate)
 
