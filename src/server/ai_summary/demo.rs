@@ -222,11 +222,26 @@ fn first_sentence(text: &str) -> Option<String> {
     }
     let end = text
         .char_indices()
-        .find(|(i, c)| matches!(c, '.' | '!' | '?') && *i >= 20)
+        .find(|(i, c)| {
+            matches!(c, '.' | '!' | '?') && *i >= 20 && !(*c == '.' && ends_with_abbreviation(&text[..*i]))
+        })
         .map(|(i, _)| i + 1)
         .unwrap_or(text.len());
     let sentence: String = text[..end].chars().take(300).collect();
     Some(sentence)
+}
+
+/// Whether the word before a full stop is an abbreviation ("No.", "St.",
+/// "P.O."), so the stop doesn't end the sentence.
+fn ends_with_abbreviation(before: &str) -> bool {
+    const ABBREVIATIONS: &[&str] = &[
+        "no", "nos", "st", "ave", "rd", "apt", "dr", "mr", "mrs", "ms", "jr", "sr", "inc", "vs",
+        "dept", "approx", "ft", "mt", "e.g", "i.e", "u.s", "p.o",
+    ];
+    let word = before.rsplit(' ').next().unwrap_or("").trim_start_matches(['(', '"']);
+    let word = word.to_lowercase();
+    word.chars().count() == 1 && word.chars().all(|c| c.is_alphabetic())
+        || ABBREVIATIONS.contains(&word.as_str())
 }
 
 fn title_case_first(text: &str) -> String {
@@ -238,20 +253,26 @@ fn title_case_first(text: &str) -> String {
     }
 }
 
+/// The reviewing team for a note's next step. When a note covers several
+/// areas, the one needing the most senior review wins (legal, then mental
+/// health), whatever order the areas were ticked in.
 fn area_for(areas: &[ServiceArea]) -> AiArea {
     use ServiceArea::*;
-    for area in areas {
-        match area {
-            Legal | Advocacy | Immigration => return AiArea::Legal,
-            MentalHealth => return AiArea::MentalHealth,
-            CareerBuilding | Employment | EducationTraining => return AiArea::CareerBuilding,
-            SocialServices | Housing | BenefitsPublicAssistance | FinancialAssistance
-            | ChildFamilyServices | DisabilityServices | DomesticViolenceSupport
-            | SafetyPlanning => return AiArea::SocialServices,
-            _ => {}
-        }
+    let has = |wanted: &[ServiceArea]| areas.iter().any(|a| wanted.contains(a));
+    if has(&[Legal, Advocacy, Immigration]) {
+        AiArea::Legal
+    } else if has(&[MentalHealth]) {
+        AiArea::MentalHealth
+    } else if has(&[
+        SocialServices, Housing, BenefitsPublicAssistance, FinancialAssistance,
+        ChildFamilyServices, DisabilityServices, DomesticViolenceSupport, SafetyPlanning,
+    ]) {
+        AiArea::SocialServices
+    } else if has(&[CareerBuilding, Employment, EducationTraining]) {
+        AiArea::CareerBuilding
+    } else {
+        AiArea::CaseManagement
     }
-    AiArea::CaseManagement
 }
 
 #[cfg(test)]
@@ -265,6 +286,14 @@ mod tests {
             Some("Wants weekly visits again.")
         );
         assert_eq!(first_sentence("   ").as_deref(), None);
+        assert_eq!(
+            first_sentence("Send the new address to the clerk for Index No. 12 today. Then call.").as_deref(),
+            Some("Send the new address to the clerk for Index No. 12 today.")
+        );
+        assert_eq!(
+            first_sentence("Mail goes to P.O. Box 200 until the move. Then home.").as_deref(),
+            Some("Mail goes to P.O. Box 200 until the move.")
+        );
     }
 
     #[test]
@@ -278,5 +307,8 @@ mod tests {
         assert_eq!(area_for(&[ServiceArea::Housing]), AiArea::SocialServices);
         assert_eq!(area_for(&[ServiceArea::Other, ServiceArea::Legal]), AiArea::Legal);
         assert_eq!(area_for(&[]), AiArea::CaseManagement);
+        // The most senior review wins, whatever order the areas were ticked in.
+        assert_eq!(area_for(&[ServiceArea::Housing, ServiceArea::Legal]), AiArea::Legal);
+        assert_eq!(area_for(&[ServiceArea::Employment, ServiceArea::Housing]), AiArea::SocialServices);
     }
 }
