@@ -111,7 +111,7 @@ fn ContactMailWorkspace() -> impl IntoView {
         let generation = search_generation.get_untracked();
         loading.set(true);
         spawn_local(async move {
-            match list_contact_mail_candidates(filters, page_offset, 50).await {
+            match list_contact_mail_candidates(filters, page_offset, PAGE_SIZE).await {
                 Ok(page) if search_generation.get_untracked() == generation => {
                     candidates.set(page.items);
                     total.set(page.total);
@@ -199,6 +199,17 @@ fn ContactMailWorkspace() -> impl IntoView {
 
     let clear_selection = move |_| {
         all_matching.set(false);
+        selected_ids.set(Vec::new());
+        excluded_ids.set(Vec::new());
+    };
+
+    // Some contacts are ticked one by one, but more match the filters.
+    let partly_selected = move || {
+        !all_matching.get() && selected_count.get() > 0 && selected_count.get() < total.get()
+    };
+
+    let select_all_matching = move |_| {
+        all_matching.set(true);
         selected_ids.set(Vec::new());
         excluded_ids.set(Vec::new());
     };
@@ -529,30 +540,45 @@ fn ContactMailWorkspace() -> impl IntoView {
                                 }
                             } prop:disabled=move || loading.get()
                                 class="text-slate-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-40">"Clear visible"</button>
-                            <button type="button" on:click=move |_| {
-                                all_matching.set(true);
-                                selected_ids.set(Vec::new());
-                                excluded_ids.set(Vec::new());
-                            } prop:disabled=move || loading.get()
+                            <button type="button" on:click=select_all_matching prop:disabled=move || loading.get()
                                 class="text-primary-300 hover:text-primary-200 disabled:cursor-not-allowed disabled:opacity-40">
-                                "Select all matching"
+                                {move || format!("Select all {} matching", total.get())}
                             </button>
                             <button type="button" on:click=clear_selection class="text-slate-300 hover:text-white">"Clear selection"</button>
                         </div>
                     </div>
-                    <Show when=move || all_matching.get()>
-                        <p class="mt-2 text-xs text-primary-300">
-                            "All eligible matching contacts are selected except " {move || excluded_ids.get().len()} "."
-                        </p>
-                    </Show>
+                    {move || selection_banner(
+                        all_matching.get(),
+                        selected_count.get(),
+                        total.get(),
+                        excluded_ids.with(Vec::len),
+                    ).map(|banner| view! {
+                        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3 py-2 text-sm text-slate-200" role="status">
+                            <span>{banner.message}</span>
+                            {match banner.action {
+                                BannerAction::SelectAll => view! {
+                                    <button type="button" on:click=select_all_matching
+                                        class="font-semibold text-primary-300 underline underline-offset-2 hover:text-primary-200">
+                                        {format!("Select all {} matching contacts", total.get_untracked())}
+                                    </button>
+                                }.into_any(),
+                                BannerAction::Clear => view! {
+                                    <button type="button" on:click=clear_selection
+                                        class="font-semibold text-primary-300 underline underline-offset-2 hover:text-primary-200">
+                                        "Clear selection"
+                                    </button>
+                                }.into_any(),
+                            }}
+                        </div>
+                    })}
                     <div class="mt-3 overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
                         {candidate_rows}
                     </div>
                     <div class="mt-3 flex justify-between gap-3">
-                        <button type="button" on:click=move |_| offset.update(|value| *value = (*value - 50).max(0))
+                        <button type="button" on:click=move |_| offset.update(|value| *value = (*value - PAGE_SIZE).max(0))
                             prop:disabled=move || offset.get() == 0
                             class="rounded-full border border-slate-700 px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">"Previous"</button>
-                        <button type="button" on:click=move |_| offset.update(|value| *value += 50)
+                        <button type="button" on:click=move |_| offset.update(|value| *value += PAGE_SIZE)
                             prop:disabled=move || {
                                 offset.get() + candidates.get().len() as i64 >= total.get()
                             }
@@ -612,8 +638,19 @@ fn ContactMailWorkspace() -> impl IntoView {
                     <p class="mt-2 text-sm text-slate-300">
                         "This will send to " <strong>{move || selected_count.get()}</strong> " contact"
                         {move || if selected_count.get() == 1 { "" } else { "s" }}
-                        " in hidden-recipient batches."
+                        ". " {move || batch_summary(selected_count.get())}
                     </p>
+                    <Show when=partly_selected>
+                        <p class="mt-2 text-sm text-amber-200">
+                            {move || {
+                                let more = total.get() - selected_count.get();
+                                format!(
+                                    "Only the contacts you ticked will get this. {more} more match your filters; use \u{201c}Select all {} matching\u{201d} above to include them.",
+                                    total.get()
+                                )
+                            }}
+                        </p>
+                    </Show>
                     <button type="button" on:click=launch
                         prop:disabled=move || busy.get() || selected_count.get() == 0 || subject.get().trim().is_empty() || body.get().trim().is_empty()
                         class="mt-4 rounded-full bg-primary-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50">
@@ -743,5 +780,107 @@ fn confirm(message: &str) -> bool {
     {
         let _ = message;
         false
+    }
+}
+
+/// Contacts listed per page.
+const PAGE_SIZE: i64 = 50;
+
+/// Recipients in each hidden-recipient email (mirrors the server's
+/// `MAX_RECIPIENTS_PER_MESSAGE`).
+const RECIPIENTS_PER_EMAIL: i64 = 50;
+
+/// How a send of `count` recipients goes out: one email per 50 people, one
+/// email a minute, every address once.
+fn batch_summary(count: i64) -> String {
+    if count <= 0 {
+        return String::new();
+    }
+    let emails = (count + RECIPIENTS_PER_EMAIL - 1) / RECIPIENTS_PER_EMAIL;
+    if emails == 1 {
+        return "They go out together in one hidden-recipient email, and each address gets one copy."
+            .to_string();
+    }
+    let minutes = emails - 1;
+    format!(
+        "They go out as {emails} hidden-recipient emails of up to {RECIPIENTS_PER_EMAIL} people, one a minute (about {minutes} minute{}), and each address gets one copy. You can leave this page while it sends.",
+        if minutes == 1 { "" } else { "s" }
+    )
+}
+
+#[derive(Debug, PartialEq)]
+enum BannerAction {
+    SelectAll,
+    Clear,
+}
+
+#[derive(Debug, PartialEq)]
+struct SelectionBanner {
+    message: String,
+    action: BannerAction,
+}
+
+/// The Gmail-style line under the list: once some contacts are ticked but more
+/// match than are shown, offer to take every match; once every match is taken,
+/// say so plainly.
+fn selection_banner(
+    all_matching: bool,
+    selected: i64,
+    total: i64,
+    excluded: usize,
+) -> Option<SelectionBanner> {
+    if all_matching {
+        let message = if excluded == 0 {
+            format!("All {total} matching contacts are selected, across every page.")
+        } else {
+            format!(
+                "All {selected} matching contacts are selected, across every page ({excluded} cleared by hand)."
+            )
+        };
+        return Some(SelectionBanner {
+            message,
+            action: BannerAction::Clear,
+        });
+    }
+    if selected > 0 && total > selected {
+        return Some(SelectionBanner {
+            message: format!(
+                "{selected} selected. The list shows {PAGE_SIZE} contacts a page, and {total} match."
+            ),
+            action: BannerAction::SelectAll,
+        });
+    }
+    None
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn offers_every_match_once_a_page_is_ticked() {
+        let banner = selection_banner(false, 50, 300, 0).expect("banner");
+        assert_eq!(banner.action, BannerAction::SelectAll);
+        assert!(banner.message.contains("300 match"));
+        assert_eq!(selection_banner(false, 0, 300, 0), None);
+        assert_eq!(selection_banner(false, 12, 12, 0), None);
+    }
+
+    #[test]
+    fn confirms_every_match_is_taken() {
+        let banner = selection_banner(true, 300, 300, 0).expect("banner");
+        assert_eq!(banner.action, BannerAction::Clear);
+        assert!(banner.message.contains("All 300"));
+        let banner = selection_banner(true, 297, 300, 3).expect("banner");
+        assert!(banner.message.contains("297") && banner.message.contains("3 cleared"));
+    }
+
+    #[test]
+    fn explains_the_batches() {
+        assert!(batch_summary(300).contains("6 hidden-recipient emails"));
+        assert!(batch_summary(300).contains("about 5 minutes"));
+        assert!(batch_summary(51).contains("about 1 minute)"));
+        assert!(batch_summary(20).contains("one hidden-recipient email"));
+        assert_eq!(batch_summary(0), "");
     }
 }
