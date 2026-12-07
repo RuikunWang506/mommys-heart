@@ -2208,6 +2208,10 @@ pub fn CaseDetail(
                     can_note_plan=can_note
                     on_open_intake=Callback::new(move |_| select_tab.run(CaseTab::Intake))
                     on_open_notes=Callback::new(move |_| select_tab.run(CaseTab::CaseNotes))
+                    on_open_folder=Callback::new(move |path: String| {
+                        select_tab.run(CaseTab::Intake);
+                        open_folder.set(path);
+                    })
                 />
             }
         };

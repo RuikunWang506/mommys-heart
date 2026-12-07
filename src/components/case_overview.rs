@@ -5,9 +5,12 @@ use leptos_router::components::A;
 use crate::components::case_contacts::CaseContactsPanel;
 use crate::components::case_plan::CasePlanCard;
 use crate::components::case_questionnaires::intake_status;
+use crate::helpers::client_card::{ClientCard, PersonOnFile, SignupOnFile};
 use crate::helpers::format::{access_label, badge_pill, initials};
 use crate::helpers::visibility::Visibility;
-use crate::server_fns::case_contacts::{list_case_contacts, CaseContact, CaseContactRole};
+use crate::server_fns::case_contacts::{
+    case_client_signup, list_case_contacts, CaseContact, CaseContactRole, ClientSignup,
+};
 use crate::server_fns::case_notes::{
     list_case_notes, CaseNoteListFilters, CaseNoteListItem, CaseNoteState,
 };
@@ -39,6 +42,8 @@ pub fn CaseOverview(
     can_note_plan: bool,
     on_open_intake: Callback<()>,
     on_open_notes: Callback<()>,
+    /// Open a folder of the case's documents (a path like `Intake/Service Agreement`).
+    on_open_folder: Callback<String>,
 ) -> impl IntoView {
     let state = expect_context::<AppState>();
     let viewer_id = StoredValue::new(
@@ -101,6 +106,15 @@ pub fn CaseOverview(
                 load_contacts();
             }
             open
+        });
+    }
+
+    let signup = RwSignal::new(None::<ClientSignup>);
+    if show_people {
+        spawn_local(async move {
+            if let Ok(found) = case_client_signup(case_sv.get_value()).await {
+                let _ = signup.try_set(found);
+            }
         });
     }
 
@@ -331,6 +345,158 @@ pub fn CaseOverview(
         .into_any()
     };
 
+    let client_details = move || {
+        if !show_people {
+            return ().into_any();
+        }
+        let answers = properties.with(|props| {
+            props
+                .iter()
+                .map(|p| (p.key.clone(), p.value.clone()))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        });
+        let linked = contacts.get();
+        let person = |c: &CaseContact| PersonOnFile {
+            name: c.contact_name.clone(),
+            email: c.email.clone(),
+            phone: c.phone.clone(),
+            note: c.note.clone(),
+        };
+        let client = linked
+            .iter()
+            .filter(|c| c.role == CaseContactRole::Client)
+            .max_by_key(|c| c.is_primary)
+            .map(person);
+        let emergency: Vec<PersonOnFile> = linked
+            .iter()
+            .filter(|c| c.role == CaseContactRole::EmergencyContact)
+            .map(person)
+            .collect();
+        let signed = signup.get();
+        let signup_on_file = signed.as_ref().map(|s| SignupOnFile {
+            legal_name: s.legal_name.clone(),
+            email: s.email.clone(),
+            phone: s.phone.clone(),
+            emergency_name: s.emergency_name.clone(),
+            emergency_relationship: s.emergency_relationship.clone(),
+            emergency_phone: s.emergency_phone.clone(),
+        });
+        let card = ClientCard::gather(&answers, client.as_ref(), &emergency, signup_on_file.as_ref());
+        if card.is_empty() && signed.is_none() {
+            return ().into_any();
+        }
+        let not_on_file = || view! { <span class="text-slate-500">"Not on file"</span> };
+        let value_or_blank = move |value: String| {
+            if value.is_empty() { not_on_file().into_any() } else { view! { <span class="break-words">{value}</span> }.into_any() }
+        };
+        let warning = |text: Option<String>| text.map(|text| view! {
+            <span class="ml-1.5 inline-block rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">{text}</span>
+        });
+        let name_line = if card.preferred_name.is_empty() || card.preferred_name == card.name {
+            card.name.clone()
+        } else {
+            format!("{} (goes by {})", card.name, card.preferred_name)
+        };
+        let pdf_href = format!(
+            "/api/cases/{}/service-agreement.pdf",
+            crate::helpers::format::encode_query(&case_sv.get_value())
+        );
+        let open_agreement_folder = move |_| on_open_folder.run("Intake/Service Agreement".to_string());
+        view! {
+            <section class=CARD aria-labelledby="client-details-heading">
+                <div class=CARD_HEAD>
+                    <h2 id="client-details-heading" class="text-[19px] font-semibold">"Client details"</h2>
+                </div>
+                <dl class="mt-3.5 space-y-2.5 text-sm">
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Name"</dt>
+                        <dd class="font-semibold text-slate-100">{value_or_blank(name_line)}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Address"</dt>
+                        <dd class="text-slate-200">
+                            {value_or_blank(card.address.clone())}
+                            {warning(card.address_warning())}
+                        </dd>
+                        {(!card.mailing_address.is_empty()).then(|| view! {
+                            <dd class="mt-1 text-slate-300">"Safe mailing address: " {card.mailing_address.clone()}</dd>
+                        })}
+                    </div>
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Phone"</dt>
+                        <dd class="text-slate-200">{value_or_blank(card.phone.clone())} {warning(card.phone_warning())}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Email"</dt>
+                        <dd class="text-slate-200">{value_or_blank(card.email.clone())} {warning(card.email_warning())}</dd>
+                    </div>
+                    {(!card.safe_methods.is_empty() || !card.best_time.is_empty()).then(|| {
+                        let mut parts = Vec::new();
+                        if !card.safe_methods.is_empty() {
+                            parts.push(card.safe_methods.join(", "));
+                        }
+                        if !card.best_time.is_empty() {
+                            parts.push(format!("best time: {}", card.best_time.to_lowercase()));
+                        }
+                        view! {
+                            <div>
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Safe to use"</dt>
+                                <dd class="text-slate-200">{parts.join("; ")}</dd>
+                            </div>
+                        }
+                    })}
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Emergency contacts"</dt>
+                        {if card.emergency.is_empty() {
+                            view! { <dd>{not_on_file()}</dd> }.into_any()
+                        } else {
+                            card.emergency.iter().map(|line| {
+                                let detail = [line.relationship.as_str(), line.phone.as_str()]
+                                    .into_iter()
+                                    .filter(|part| !part.is_empty())
+                                    .collect::<Vec<_>>()
+                                    .join(" \u{b7} ");
+                                view! {
+                                    <dd class="text-slate-200">
+                                        <span class="font-semibold">{line.name.clone()}</span>
+                                        {(!detail.is_empty()).then(|| view! { <span class="text-slate-400">" \u{b7} " {detail}</span> })}
+                                    </dd>
+                                }
+                            }).collect_view().into_any()
+                        }}
+                    </div>
+                    <div>
+                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Service agreement"</dt>
+                        {match signed {
+                            Some(s) => view! {
+                                <dd class="text-slate-200">
+                                    "Signed online " {s.signed_at} {(!s.signature_name.is_empty()).then(|| format!(" by {}", s.signature_name))}
+                                </dd>
+                                {show_case_info.then(|| view! {
+                                    <dd class="mt-1">
+                                        <a href=pdf_href.clone() class=LINK download="service-agreement.pdf">"Download the signed agreement (PDF)"</a>
+                                    </dd>
+                                })}
+                            }.into_any(),
+                            None => view! { <dd class="text-slate-400">"No online signature on file."</dd> }.into_any(),
+                        }}
+                        {show_case_info.then(|| view! {
+                            <dd class="mt-1">
+                                <button type="button" on:click=open_agreement_folder class=LINK>
+                                    "Open uploaded copies (Intake \u{203a} Service Agreement)"
+                                </button>
+                            </dd>
+                        })}
+                    </div>
+                </dl>
+                <p class="mt-3.5 text-xs text-slate-500">
+                    "From the intake, the client\u{2019}s contact record and their online signup. Update them on the Intake tab."
+                </p>
+            </section>
+        }
+        .into_any()
+    };
+
     let client_label = if client_first_name.is_empty() {
         "The client can see these".to_string()
     } else {
@@ -464,6 +630,7 @@ pub fn CaseOverview(
                 </Show>
             </div>
             <aside class="space-y-6" aria-label="Case at a glance">
+                {client_details}
                 {people_summary}
                 {team_summary}
                 {show_case_info.then_some(case_info)}

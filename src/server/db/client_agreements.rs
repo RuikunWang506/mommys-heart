@@ -85,3 +85,49 @@ pub async fn insert_in(
     .await?;
     Ok(())
 }
+
+/// Everything the client signed with, for the case Overview and the
+/// downloadable copy of the agreement.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ClientAgreementRecord {
+    pub user_id: String,
+    pub account_email: String,
+    pub terms_version: String,
+    pub legal_name: String,
+    pub signature_name: String,
+    pub email: String,
+    pub date_of_birth: String,
+    pub phone: String,
+    pub emergency_name: String,
+    pub emergency_relationship: String,
+    pub emergency_phone: String,
+    pub services_requested: String,
+    pub electronic_consent: bool,
+    pub minor_name: String,
+    pub guardian_name: String,
+    pub guardian_relationship: String,
+    pub guardian_signature: String,
+    pub guardian_email: String,
+    /// `YYYY-MM-DD HH:MM`, local time.
+    pub signed_at: String,
+}
+
+/// The Service Agreement signed for `case_id`, if the client signed one online.
+pub async fn for_case(case_id: &str) -> Result<Option<ClientAgreementRecord>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.user_id, u.email AS account_email, a.terms_version, a.legal_name,
+                a.signature_name, a.email,
+                COALESCE(to_char(a.date_of_birth, 'YYYY-MM-DD'), '') AS date_of_birth,
+                a.phone, a.emergency_name, a.emergency_relationship, a.emergency_phone,
+                a.services_requested, a.electronic_consent, a.minor_name, a.guardian_name,
+                a.guardian_relationship, a.guardian_signature, a.guardian_email,
+                to_char(a.signed_at AT TIME ZONE current_setting('TIMEZONE'), 'YYYY-MM-DD HH24:MI') AS signed_at
+         FROM client_agreements a JOIN users u ON u.id = a.user_id
+         WHERE a.case_id = $1
+         ORDER BY a.signed_at DESC
+         LIMIT 1",
+    )
+    .bind(case_id)
+    .fetch_optional(crate::server::db::pool())
+    .await
+}
