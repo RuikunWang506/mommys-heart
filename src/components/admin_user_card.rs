@@ -532,6 +532,8 @@ pub fn UserCard(
             }
             .into_any();
         }
+        let at_limit =
+            items.len() as i64 >= crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT;
         let rows = items
             .into_iter()
             .enumerate()
@@ -588,6 +590,14 @@ pub fn UserCard(
                 class="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900"
             >
                 {rows}
+                {at_limit.then(|| view! {
+                    <p class="border-t border-slate-800 px-3 py-2 text-xs text-slate-500">
+                        {format!(
+                            "Showing the first {} cases. Type a name or ID to find others.",
+                            crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT
+                        )}
+                    </p>
+                })}
             </div>
         }
         .into_any()
