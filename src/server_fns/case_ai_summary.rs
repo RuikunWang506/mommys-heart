@@ -210,6 +210,9 @@ pub async fn get_case_ai_summary(
     let user = require_user().await?;
     crate::server_fns::crm::require_staff(&user)?;
     require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    // The summary repeats intake answers and case details, which the case page
+    // only shows to people who can read the case's material.
+    require_cap(&user, &case_id, CaseCapability::ViewEvidence).await?;
     let can_edit = capabilities_on(&user, &case_id)
         .await
         .map(|caps| caps.contains(&CaseCapability::EditCase))
@@ -230,6 +233,7 @@ pub async fn refresh_case_ai_summary(case_id: String) -> Result<CaseAiSummaryVie
     let user = require_user().await?;
     crate::server_fns::crm::require_staff(&user)?;
     require_cap(&user, &case_id, CaseCapability::EditCase).await?;
+    require_cap(&user, &case_id, CaseCapability::ViewEvidence).await?;
     let notice = crate::server::ai_summary::refresh(&case_id, &user.id, &user.full_name())
         .await
         .map_err(ServerFnError::new)?;
@@ -254,6 +258,7 @@ pub async fn mark_ai_summary_reviewed(summary_id: String) -> Result<(), ServerFn
         .map_err(ServerFnError::new)?
         .ok_or_else(|| ServerFnError::new("Summary not found."))?;
     require_cap(&user, &case_id, CaseCapability::EditCase).await?;
+    require_cap(&user, &case_id, CaseCapability::ViewEvidence).await?;
     case_ai_summary::mark_reviewed(&summary_id, &case_id, &user.id, &user.full_name())
         .await
         .map_err(ServerFnError::new)
@@ -286,6 +291,7 @@ pub async fn decide_ai_action(
         .map_err(ServerFnError::new)?
         .ok_or_else(|| ServerFnError::new("Proposed action not found."))?;
     require_cap(&user, &owner.case_id, CaseCapability::EditCase).await?;
+    require_cap(&user, &owner.case_id, CaseCapability::ViewEvidence).await?;
     let reason = clean_text(&reason, "reason", MAX_LONG_TEXT).map_err(ServerFnError::new)?;
 
     match decision {

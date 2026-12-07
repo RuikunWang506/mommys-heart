@@ -462,7 +462,9 @@ pub fn CaseOverview(
             <div class="min-w-0 space-y-6">
                 {needs_you}
                 {show_plan.then(|| view! { <CasePlanCard case_id=case_sv.get_value() can_edit=can_edit_plan can_note=can_note_plan refresh=plan_refresh /> })}
-                {show_plan.then(|| view! {
+                // Only for people who can read the intake and case details the
+                // summary draws on.
+                {(show_plan && show_case_info).then(|| view! {
                     <CaseAiSummaryCards
                         case_id=case_sv.get_value()
                         on_plan_changed=Callback::new(move |_| plan_refresh.update(|n| *n += 1))
