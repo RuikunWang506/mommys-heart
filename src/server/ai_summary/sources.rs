@@ -6,8 +6,10 @@
 //!
 //! Every record is reduced before it leaves this module: identifying fields
 //! (names, contact details, dates of birth, ID and docket numbers) are left
-//! out, the client's own name is replaced with "the client", and email
-//! addresses and phone numbers are masked wherever they appear in free text.
+//! out, the client's own name is replaced with "the client", the names of
+//! other people on the case (household members, the other party, contacts)
+//! are replaced with "[name removed]", and email addresses and phone numbers
+//! are masked wherever they appear in free text.
 
 use sha2::{Digest, Sha256};
 
@@ -98,15 +100,6 @@ pub async fn gather(case_id: &str, prompt_version: &str) -> Result<Gathered, Str
     .await
     .map_err(db)?
     .ok_or("Case not found.")?;
-    let names: Vec<String> = [first, last]
-        .into_iter()
-        .map(|n| n.trim().to_string())
-        .filter(|n| n.chars().count() >= 2)
-        .collect();
-    let clean = |text: &str| redact(&truncate(text, MAX_FIELD_CHARS), &names);
-
-    let mut sources = Vec::new();
-    let mut blocks = Vec::new();
 
     // Case information and intake answers.
     let properties: Vec<(String, String, String)> = sqlx::query_as(
@@ -117,6 +110,46 @@ pub async fn gather(case_id: &str, prompt_version: &str) -> Result<Gathered, Str
     .fetch_all(pool())
     .await
     .map_err(db)?;
+
+    // People linked to the case, for masking their names in free text.
+    let linked: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT cc.role, c.first_name, c.last_name, c.preferred_name
+         FROM case_contacts cc JOIN contacts c ON c.id = cc.contact_id
+         WHERE cc.case_id = $1",
+    )
+    .bind(case_id)
+    .fetch_all(pool())
+    .await
+    .map_err(db)?;
+
+    let mut names = Names::default();
+    names.add_client(&format!("{} {}", first.trim(), last.trim()));
+    for (_, key, value) in &properties {
+        if !is_identifying(key) || !key.to_lowercase().contains("name") {
+            continue;
+        }
+        if is_client_name_field(key) {
+            names.add_client(value);
+        } else if names_an_organization(key) {
+            names.add_other_whole(value);
+        } else {
+            names.add_other(value);
+        }
+    }
+    for (role, first, last, preferred) in linked {
+        let full = format!("{} {}", first.trim(), last.trim());
+        if role == "client" {
+            names.add_client(&full);
+            names.add_client(&preferred);
+        } else {
+            names.add_other(&full);
+            names.add_other(&preferred);
+        }
+    }
+    let clean = |text: &str| redact(&truncate(text, MAX_FIELD_CHARS), &names);
+
+    let mut sources = Vec::new();
+    let mut blocks = Vec::new();
 
     let mut info_lines = vec![format!("Case status: {}", status.replace('_', " "))];
     let mut blank_fields = Vec::new();
@@ -395,12 +428,104 @@ pub fn is_identifying(key: &str) -> bool {
     PATTERNS.iter().any(|p| key.contains(p))
 }
 
-/// Replace the client's names with "the client" and mask emails and phone
-/// numbers.
-pub fn redact(text: &str, names: &[String]) -> String {
+/// Intake fields that hold the client's own name, as opposed to someone
+/// else's (a child, the other party, an emergency contact).
+pub fn is_client_name_field(key: &str) -> bool {
+    let key = key.trim().to_lowercase();
+    matches!(
+        key.as_str(),
+        "first name" | "last name" | "middle name" | "preferred name" | "full name"
+            | "legal name" | "full legal name" | "maiden name" | "other names used"
+    ) || key.starts_with("client")
+        || key.starts_with("your ")
+}
+
+/// Name fields that hold an organization (a school, employer or shelter)
+/// rather than a person. Their answer is masked as a whole, never word by
+/// word, so "Legal Aid Society" does not take every "legal" with it.
+pub fn names_an_organization(key: &str) -> bool {
+    const ORGANIZATIONS: &[&str] = &[
+        "school", "employer", "shelter", "agency", "provider", "company", "organization",
+        "organisation", "program", "court", "firm", "business", "church", "hospital",
+        "clinic", "office", "landlord",
+    ];
+    let key = key.to_lowercase();
+    ORGANIZATIONS.iter().any(|word| key.contains(word))
+}
+
+/// Answers that are not names at all and must never be masked.
+const NOT_NAMES: &[&str] = &[
+    "n/a", "na", "none", "unknown", "no", "yes", "other", "not applicable", "same", "self",
+    "mr", "mrs", "ms", "dr", "jr", "sr", "the", "and", "of",
+];
+
+/// The names to take out of free text: the client's, which become "the
+/// client", and everyone else's on the case, which become "[name removed]".
+#[derive(Default)]
+pub struct Names {
+    /// `(text, replacement)`, applied longest first.
+    entries: Vec<(String, &'static str)>,
+}
+
+impl Names {
+    const CLIENT: &'static str = "the client";
+    const OTHER: &'static str = "[name removed]";
+
+    /// The client's name, whole and word by word.
+    pub fn add_client(&mut self, name: &str) {
+        self.add(name, true, Self::CLIENT);
+    }
+
+    /// Someone else's name, whole and word by word.
+    pub fn add_other(&mut self, name: &str) {
+        self.add(name, true, Self::OTHER);
+    }
+
+    /// An organization's name, only as a whole.
+    pub fn add_other_whole(&mut self, name: &str) {
+        self.add(name, false, Self::OTHER);
+    }
+
+    fn add(&mut self, name: &str, word_by_word: bool, replacement: &'static str) {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut candidates = vec![name.clone()];
+        if word_by_word {
+            candidates.extend(name.split([' ', ',']).map(str::to_string));
+        }
+        for candidate in candidates {
+            let candidate = candidate
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_string();
+            let lower = candidate.to_lowercase();
+            if candidate.chars().count() < 2 || NOT_NAMES.contains(&lower.as_str()) {
+                continue;
+            }
+            match self
+                .entries
+                .iter_mut()
+                .find(|(existing, _)| existing.eq_ignore_ascii_case(&candidate))
+            {
+                // A word that is also part of the client's name (a relative
+                // sharing their surname) is masked as the client.
+                Some(entry) => {
+                    if replacement == Self::CLIENT {
+                        entry.1 = Self::CLIENT;
+                    }
+                }
+                None => self.entries.push((candidate, replacement)),
+            }
+        }
+        self.entries
+            .sort_by_key(|(text, _)| std::cmp::Reverse(text.chars().count()));
+    }
+}
+
+/// Mask emails and phone numbers, replace the client's names with "the
+/// client" and other people's names with "[name removed]".
+pub fn redact(text: &str, names: &Names) -> String {
     let mut out = mask_contacts(text);
-    for name in names {
-        out = replace_word(&out, name, "the client");
+    for (name, replacement) in &names.entries {
+        out = replace_word(&out, name, replacement);
     }
     out
 }
@@ -421,7 +546,11 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
         let start = i + found;
         let end = start + target.len();
         let before_ok = start == 0 || !is_word(bytes[start - 1]);
-        let after_ok = end == bytes.len() || !is_word(bytes[end]);
+        // A possessive ("Rivera's", "Rivera\u{2019}s") still counts as the name.
+        let after_ok = end == bytes.len()
+            || !is_word(bytes[end])
+            || bytes[end] == b'\''
+            || text[end..].starts_with('\u{2019}');
         out.push_str(&text[i..start]);
         if before_ok && after_ok {
             out.push_str(with);
@@ -537,14 +666,62 @@ mod tests {
         assert!(!is_identifying("Household size"));
     }
 
+    fn names(client: &[&str], others: &[&str]) -> Names {
+        let mut names = Names::default();
+        client.iter().for_each(|n| names.add_client(n));
+        others.iter().for_each(|n| names.add_other(n));
+        names
+    }
+
     #[test]
     fn the_clients_name_becomes_the_client_only_as_a_whole_word() {
-        let names = vec!["Jamie".to_string(), "Rivera".to_string()];
+        let names = names(&["Jamie Rivera"], &[]);
         assert_eq!(
             redact("Jamie Rivera called; Riverside is not Rivera's.", &names),
-            "the client the client called; Riverside is not Rivera's."
+            "the client called; Riverside is not the client's."
         );
         assert_eq!(redact("JAMIE said hi", &names), "the client said hi");
+        assert_eq!(redact("Rivera\u{2019}s order", &names), "the client\u{2019}s order");
+    }
+
+    #[test]
+    fn other_peoples_names_are_removed() {
+        let names = names(&["Jamie Rivera"], &["Maya Rivera", "Sam O'Neil", "J"]);
+        assert_eq!(
+            redact("Maya stayed with Sam O'Neil; Maya's school called.", &names),
+            "[name removed] stayed with [name removed]; [name removed]'s school called."
+        );
+        // A relative sharing the client's surname is masked as the client.
+        assert_eq!(redact("Ms. Rivera came", &names), "Ms. the client came");
+        // Single letters are never masked on their own.
+        assert_eq!(redact("Plan J and plan K", &names), "Plan J and plan K");
+        // A full name is masked as a whole before its parts.
+        assert_eq!(redact("Maya Rivera's teacher", &names), "[name removed]'s teacher");
+    }
+
+    #[test]
+    fn organizations_are_masked_whole_and_non_answers_never() {
+        let mut names = Names::default();
+        names.add_other_whole("Legal Aid Society");
+        names.add_other("N/A");
+        names.add_other("Unknown");
+        assert_eq!(
+            redact("Legal Aid Society called about legal aid. Unknown caller, n/a.", &names),
+            "[name removed] called about legal aid. Unknown caller, n/a."
+        );
+        assert!(names_an_organization("Child's school name"));
+        assert!(names_an_organization("Employer name"));
+        assert!(!names_an_organization("Child 1 name"));
+    }
+
+    #[test]
+    fn client_name_fields_are_told_apart_from_other_peoples() {
+        assert!(is_client_name_field("First name"));
+        assert!(is_client_name_field("Preferred name"));
+        assert!(is_client_name_field("Client full name"));
+        assert!(!is_client_name_field("Child 1 name"));
+        assert!(!is_client_name_field("Emergency contact name"));
+        assert!(!is_client_name_field("Other party's name"));
     }
 
     #[test]
