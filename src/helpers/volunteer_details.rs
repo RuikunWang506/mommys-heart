@@ -17,6 +17,71 @@ const EARLIEST_BIRTH_YEAR: i32 = 1900;
 const PHONE_DIGITS: usize = 10;
 const SSN_DIGITS: usize = 9;
 
+/// The areas a volunteer can say they help with, in display order: the
+/// volunteer roles in Julianne's instructions for the contact database. Each
+/// one ticked also files the volunteer's contact under the matching "Volunteer
+/// Specialties" category, so staff can filter and email volunteers by it.
+/// Names use "and", never " / ": a slash is the category label's parent/child
+/// separator. Some contain commas, so a list of them is shown joined by "; ".
+pub const VOLUNTEER_SPECIALTIES: &[&str] = &[
+    "AI and Automation",
+    "Web Development and Technology",
+    "Social Media",
+    "Graphic Design",
+    "Video Production and Editing",
+    "Legal",
+    "Licensed Mental Health Professional",
+    "Mental Health Graduate Student or Intern",
+    "Social Work",
+    "Marketing",
+    "Grant Writing",
+    "Fundraising and Development",
+    "Public Relations and Communications",
+    "Community Outreach",
+    "Legislative Advocacy and Lobbying",
+    "Event Planning",
+    "Research and Data Analysis",
+    "Finance, Accounting, and Bookkeeping",
+    "Administrative Support",
+    "Human Resources and Volunteer Coordination",
+    "Program Development and Management",
+    "Translation and Interpretation",
+    "Other",
+];
+
+/// Keep only known specialties, spelled as in [`VOLUNTEER_SPECIALTIES`] and in
+/// its order, each once. Anything else is dropped rather than stored.
+pub fn normalize_specialties(values: &[String]) -> Vec<String> {
+    VOLUNTEER_SPECIALTIES
+        .iter()
+        .filter(|known| {
+            values
+                .iter()
+                .any(|value| value.trim().eq_ignore_ascii_case(known))
+        })
+        .map(|known| known.to_string())
+        .collect()
+}
+
+/// The contact category every volunteer with a specialty is filed under, and
+/// whose subcategories are the specialties (created by migration 0051).
+pub const SPECIALTIES_CATEGORY_ID: &str = "cc-volunteer-specialties";
+
+/// The subcategory id for one specialty, e.g. "Finance, Accounting, and
+/// Bookkeeping" -> `cc-vs-finance-accounting-and-bookkeeping`. Matched by id rather than name, so the
+/// organization can rename the category without breaking the link.
+pub fn specialty_category_id(specialty: &str) -> String {
+    let mut slug = String::new();
+    for c in specialty.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    format!("cc-vs-{}", slug.trim_end_matches('-'))
+}
+
 /// The consent the volunteer gives by filling the contact block in, shown
 /// directly above those fields wherever they are edited.
 pub const BACKGROUND_CHECK_CONSENT: &str = "By providing the information below, Volunteer consents to the Foundation performing a background check.";
@@ -26,6 +91,9 @@ pub const BACKGROUND_CHECK_CONSENT: &str = "By providing the information below, 
 /// storable values.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VolunteerDetails {
+    /// The areas they help with, from [`VOLUNTEER_SPECIALTIES`].
+    #[serde(default)]
+    pub specialties: Vec<String>,
     pub skills_focus: String,
     /// The role the volunteer is applying for, beside their skills.
     #[serde(default)]
@@ -69,6 +137,7 @@ impl VolunteerDetails {
     /// Always run before [`Self::validate`] and before storing.
     pub fn normalized(&self) -> Self {
         Self {
+            specialties: normalize_specialties(&self.specialties),
             skills_focus: self.skills_focus.trim().to_string(),
             volunteer_role: self.volunteer_role.trim().to_string(),
             date_of_birth: self.date_of_birth.trim().to_string(),
@@ -94,6 +163,11 @@ impl VolunteerDetails {
     /// The error is shown to the volunteer as-is. Age is not gated — paragraph 13
     /// allows minors, who sign through a parent or guardian instead.
     pub fn validate_with(&self, ssn_on_file: bool) -> Result<(), String> {
+        if normalize_specialties(&self.specialties).is_empty() {
+            return Err(
+                "Please tick at least one area you'd like to help with (or Other).".to_string(),
+            );
+        }
         if self.skills_focus.trim().is_empty() {
             return Err("Please describe your skills and area of focus.".to_string());
         }
@@ -190,6 +264,8 @@ impl VolunteerDetails {
 /// reduced to a yes/no so the digits have no field to travel in.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VolunteerDetailsView {
+    #[serde(default)]
+    pub specialties: Vec<String>,
     pub skills_focus: String,
     #[serde(default)]
     pub volunteer_role: String,
@@ -200,6 +276,9 @@ pub struct VolunteerDetailsView {
     pub phone: String,
     #[serde(default)]
     pub home_address: String,
+    /// The address they applied with, kept once they sign in with an organizational one.
+    #[serde(default)]
+    pub personal_email: String,
     pub emergency_first_name: String,
     pub emergency_last_name: String,
     pub emergency_relationship: String,
@@ -229,6 +308,7 @@ impl VolunteerDetailsView {
     /// rows backfilled by migration and seed.
     pub fn is_present(&self) -> bool {
         !self.skills_focus.is_empty()
+            || !self.specialties.is_empty()
             || !self.date_of_birth.is_empty()
             || self.has_ssn
             || !self.home_address.is_empty()
@@ -241,6 +321,7 @@ impl VolunteerDetailsView {
     /// an empty box means "keep what is stored" rather than "clear it".
     pub fn to_edit(&self) -> VolunteerDetails {
         VolunteerDetails {
+            specialties: self.specialties.clone(),
             skills_focus: self.skills_focus.clone(),
             volunteer_role: self.volunteer_role.clone(),
             date_of_birth: self.date_of_birth.clone(),
@@ -336,4 +417,43 @@ fn validate_date_of_birth(value: &str) -> Result<(), String> {
         return Err("Your date of birth must be in the past.".to_string());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod specialty_tests {
+    use super::*;
+
+    #[test]
+    fn specialties_are_kept_in_list_order_once() {
+        let picked = vec![
+            "grant writing".to_string(),
+            "Legal".to_string(),
+            "Legal".to_string(),
+            "Astronaut".to_string(),
+        ];
+        assert_eq!(normalize_specialties(&picked), vec!["Legal", "Grant Writing"]);
+    }
+
+    #[test]
+    fn category_ids_match_the_migration() {
+        assert_eq!(specialty_category_id("Legal"), "cc-vs-legal");
+        assert_eq!(specialty_category_id("AI and Automation"), "cc-vs-ai-and-automation");
+        assert_eq!(
+            specialty_category_id("Finance, Accounting, and Bookkeeping"),
+            "cc-vs-finance-accounting-and-bookkeeping"
+        );
+    }
+
+    #[test]
+    fn every_specialty_has_its_own_category_id_and_no_slash() {
+        let mut ids: Vec<String> = VOLUNTEER_SPECIALTIES
+            .iter()
+            .map(|specialty| specialty_category_id(specialty))
+            .collect();
+        assert_eq!(ids.len(), 23);
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), VOLUNTEER_SPECIALTIES.len());
+        assert!(VOLUNTEER_SPECIALTIES.iter().all(|specialty| !specialty.contains('/')));
+    }
 }

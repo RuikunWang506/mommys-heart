@@ -97,7 +97,7 @@ fn expiry_date(at: chrono::DateTime<chrono::Utc>) -> String {
 const SELECT_COLUMNS: &str =
     "id, first_name, last_name, email, agreement_version, agreed_at, status, assigned_email,
      decided_by_name, decision_note, decided_at, setup_expires_at,
-     skills_focus, volunteer_role, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+     specialties, skills_focus, volunteer_role, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
      (ssn <> '') AS has_ssn, phone, home_address, emergency_first_name, emergency_last_name,
      emergency_relationship, emergency_phone, legal_name, signature_name,
      signer_is_guardian, guardian_name, guardian_relationship, guardian_email, signed_at,
@@ -117,6 +117,7 @@ struct ApplicantRow {
     decision_note: String,
     decided_at: Option<chrono::DateTime<chrono::Utc>>,
     setup_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    specialties: Vec<String>,
     skills_focus: String,
     volunteer_role: String,
     date_of_birth: Option<String>,
@@ -157,12 +158,15 @@ impl From<ApplicantRow> for VolunteerApplicant {
                 .setup_expires_at
                 .is_some_and(|at| at <= chrono::Utc::now()),
             details: VolunteerDetailsView {
+                specialties: row.specialties,
                 skills_focus: row.skills_focus,
                 volunteer_role: row.volunteer_role,
                 date_of_birth: row.date_of_birth.unwrap_or_default(),
                 has_ssn: row.has_ssn,
                 phone: row.phone,
                 home_address: row.home_address,
+                // An applicant has no account yet, so the record's own email is the personal one.
+                personal_email: String::new(),
                 emergency_first_name: row.emergency_first_name,
                 emergency_last_name: row.emergency_last_name,
                 emergency_relationship: row.emergency_relationship,
@@ -198,10 +202,10 @@ pub async fn create(
              emergency_first_name, emergency_last_name, emergency_relationship,
              emergency_phone, legal_name, signature_name, signer_is_guardian,
              guardian_name, guardian_relationship, guardian_email,
-             electronic_consent, signed_at, home_address
+             electronic_consent, signed_at, home_address, specialties
          )
          VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, NULLIF($8, '')::date, $9, $10,
-                 $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, now(), $22)",
+                 $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, now(), $22, $23)",
     )
     .bind(&id)
     .bind(first_name)
@@ -225,6 +229,7 @@ pub async fn create(
     .bind(&details.guardian_email)
     .bind(details.electronic_consent)
     .bind(&details.home_address)
+    .bind(&details.specialties)
     .execute(pool())
     .await?;
     Ok(id)
@@ -549,19 +554,22 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
     sqlx::query(
         "INSERT INTO volunteers (
              user_id, status, agreement_version, agreed_at, decided_by, decided_by_name,
-             decision_note, decided_at, skills_focus, date_of_birth, ssn, phone,
+             decision_note, decided_at, skills_focus, specialties, date_of_birth, ssn, phone,
              emergency_first_name, emergency_last_name, emergency_relationship,
              emergency_phone, volunteer_role, legal_name, signature_name,
              signer_is_guardian, guardian_name, guardian_relationship, guardian_email,
-             electronic_consent, signed_at, home_address
+             electronic_consent, signed_at, home_address, personal_email
          )
          SELECT $1, 'approved', a.agreement_version, a.agreed_at, a.decided_by,
-                a.decided_by_name, a.decision_note, a.decided_at, a.skills_focus,
+                a.decided_by_name, a.decision_note, a.decided_at, a.skills_focus, a.specialties,
                 a.date_of_birth, a.ssn, a.phone, a.emergency_first_name,
                 a.emergency_last_name, a.emergency_relationship, a.emergency_phone,
                 a.volunteer_role, a.legal_name, a.signature_name, a.signer_is_guardian,
                 a.guardian_name, a.guardian_relationship, a.guardian_email,
-                a.electronic_consent, a.signed_at, a.home_address
+                a.electronic_consent, a.signed_at, a.home_address,
+                -- Kept only when an organizational address replaces it.
+                CASE WHEN a.assigned_email <> '' AND lower(a.assigned_email) <> lower(a.email)
+                     THEN a.email ELSE '' END
          FROM volunteer_applicants a WHERE a.id = $2",
     )
     .bind(&user_id)
@@ -594,6 +602,9 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
         &full_name,
     )
     .await?;
+    // Their role and skills go on that contact too, so the directory can find
+    // them by what they do.
+    contacts::sync_volunteer_profile_in(&mut tx, &user_id, "", &full_name).await?;
 
     tx.commit().await?;
     Ok((user_id, sign_in_email))

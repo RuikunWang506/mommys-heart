@@ -20,6 +20,7 @@ use leptos_router::hooks::use_navigate;
 
 use crate::components::guard::require_login;
 use crate::components::layout::Layout;
+use crate::components::volunteer_details::{toggle_specialty, SpecialtyChecks};
 use crate::helpers::dates;
 use crate::helpers::volunteer_details::{VolunteerDetails, BACKGROUND_CHECK_CONSENT};
 use crate::helpers::volunteer_terms::{
@@ -607,6 +608,19 @@ fn agreement_page(public: bool) -> AnyView {
                                         let value = event_target_value(&event);
                                         details.update(|d| d.home_address = value);
                                     }
+                                />
+                            </div>
+
+                            <div class="mt-5">
+                                <label class=LABEL_CLASS>
+                                    "Areas you'd like to help with " <Required />
+                                </label>
+                                <SpecialtyChecks
+                                    selected=Signal::derive(move || details.get().specialties)
+                                    on_toggle=Callback::new(move |(name, on): (String, bool)| {
+                                        details.update(|d| toggle_specialty(&mut d.specialties, name, on));
+                                    })
+                                    disabled=Signal::derive(move || !unlocked())
                                 />
                             </div>
 

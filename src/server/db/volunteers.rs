@@ -77,6 +77,7 @@ struct VolunteerRow {
     decided_by_name: String,
     decision_note: String,
     decided_at: Option<chrono::DateTime<chrono::Utc>>,
+    specialties: Vec<String>,
     skills_focus: String,
     volunteer_role: String,
     date_of_birth: Option<String>,
@@ -84,6 +85,7 @@ struct VolunteerRow {
     has_ssn: bool,
     phone: String,
     home_address: String,
+    personal_email: String,
     emergency_first_name: String,
     emergency_last_name: String,
     emergency_relationship: String,
@@ -120,12 +122,14 @@ impl From<VolunteerRow> for VolunteerApplication {
             status: VolunteerStatus::from_slug(&row.status).unwrap_or(VolunteerStatus::Pending),
             agreement_version: row.agreement_version,
             details: VolunteerDetailsView {
+                specialties: row.specialties,
                 skills_focus: row.skills_focus,
                 volunteer_role: row.volunteer_role,
                 date_of_birth: row.date_of_birth.unwrap_or_default(),
                 has_ssn: row.has_ssn,
                 phone: row.phone,
                 home_address: row.home_address,
+                personal_email: row.personal_email,
                 emergency_first_name: row.emergency_first_name,
                 emergency_last_name: row.emergency_last_name,
                 emergency_relationship: row.emergency_relationship,
@@ -152,10 +156,10 @@ impl From<VolunteerRow> for VolunteerApplication {
 const SELECT_COLUMNS: &str =
     "status, agreement_version, agreed_at, decided_by_name, decision_note, decided_at,
      skills_focus, volunteer_role, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
-     (ssn <> '') AS has_ssn, phone, home_address, emergency_first_name, emergency_last_name,
+     (ssn <> '') AS has_ssn, phone, home_address, personal_email, emergency_first_name, emergency_last_name,
      emergency_relationship, emergency_phone, legal_name, signature_name,
      signer_is_guardian, guardian_name, guardian_relationship, guardian_email, signed_at,
-     electronic_consent, resume_file_name, resume_size_bytes, resume_uploaded_at";
+     electronic_consent, resume_file_name, resume_size_bytes, resume_uploaded_at, specialties";
 
 /// One person's volunteer record, or `None` if they have never applied.
 pub async fn get(user_id: &str) -> Result<Option<VolunteerApplication>, sqlx::Error> {
@@ -186,6 +190,15 @@ pub async fn apply(
 
     let mut tx = pool().begin().await?;
 
+    // The role on file before this submission, so a contact title that still
+    // shows it can follow the new one.
+    let previous_role: String =
+        sqlx::query_scalar("SELECT volunteer_role FROM volunteers WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_default();
+
     // An existing volunteer keeps their approval; a fresh application clears any
     // previous decision so a re-applicant starts from a clean pending state.
     sqlx::query(
@@ -194,14 +207,15 @@ pub async fn apply(
              phone, emergency_first_name, emergency_last_name, emergency_relationship,
              emergency_phone, volunteer_role, legal_name, signature_name,
              signer_is_guardian, guardian_name, guardian_relationship, guardian_email,
-             electronic_consent, signed_at, home_address
+             electronic_consent, signed_at, home_address, specialties
          )
          VALUES ($1, $2, $3, $4, NULLIF($5, '')::date, $6, $7, $8, $9, $10, $11,
-                 $12, $13, $14, $15, $16, $17, $18, $19, now(), $20)
+                 $12, $13, $14, $15, $16, $17, $18, $19, now(), $20, $21)
          ON CONFLICT (user_id) DO UPDATE SET
              status = EXCLUDED.status,
              agreement_version = EXCLUDED.agreement_version,
              agreed_at = now(),
+             specialties = EXCLUDED.specialties,
              skills_focus = EXCLUDED.skills_focus,
              date_of_birth = EXCLUDED.date_of_birth,
              -- A blank submission keeps whatever is already on file, matching
@@ -248,11 +262,13 @@ pub async fn apply(
     .bind(&details.guardian_email)
     .bind(details.electronic_consent)
     .bind(&details.home_address)
+    .bind(&details.specialties)
     .execute(&mut *tx)
     .await?;
 
     sync_user_phone(&mut tx, user_id, &details.phone, actor).await?;
     sync_user_home_address(&mut tx, user_id, &details.home_address, actor).await?;
+    contacts::sync_volunteer_profile_in(&mut tx, user_id, &previous_role, actor).await?;
 
     tx.commit().await?;
     Ok(())
@@ -305,9 +321,15 @@ pub async fn save_details(
     else {
         return Ok(());
     };
+    let specialties: Vec<String> =
+        sqlx::query_scalar("SELECT specialties FROM volunteers WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     sqlx::query(
         "UPDATE volunteers SET
+             specialties = $12,
              skills_focus = $2,
              date_of_birth = NULLIF($3, '')::date,
              ssn = CASE WHEN $4 = '' THEN ssn ELSE $4 END,
@@ -331,10 +353,15 @@ pub async fn save_details(
     .bind(&details.emergency_phone)
     .bind(&details.volunteer_role)
     .bind(&details.home_address)
+    .bind(&details.specialties)
     .execute(&mut *tx)
     .await?;
 
+    contacts::sync_volunteer_profile_in(&mut tx, user_id, &volunteer_role, actor).await?;
+
+    let new_specialties = details.specialties.join("; ");
     let changes = [
+        ("volunteer specialties", specialties.join("; "), &new_specialties),
         ("volunteer skills", skills_focus, &details.skills_focus),
         ("volunteer role", volunteer_role, &details.volunteer_role),
         (
@@ -516,12 +543,14 @@ pub async fn list_pending() -> Result<Vec<Volunteer>, sqlx::Error> {
         first_name: String,
         last_name: String,
         email: String,
+        specialties: Vec<String>,
         skills_focus: String,
         agreed_at: chrono::DateTime<chrono::Utc>,
     }
 
     let rows = sqlx::query_as::<_, PendingRow>(
-        "SELECT v.user_id, u.first_name, u.last_name, u.email, v.skills_focus, v.agreed_at
+        "SELECT v.user_id, u.first_name, u.last_name, u.email, v.specialties, v.skills_focus,
+                v.agreed_at
          FROM volunteers v
          JOIN users u ON u.id = v.user_id
          WHERE v.status = 'pending'
@@ -538,6 +567,7 @@ pub async fn list_pending() -> Result<Vec<Volunteer>, sqlx::Error> {
             first_name: row.first_name,
             last_name: row.last_name,
             email: row.email,
+            specialties: row.specialties,
             skills_focus: row.skills_focus,
             agreed_at: stamp(row.agreed_at),
         })
@@ -682,6 +712,57 @@ pub async fn decide(
     .execute(&mut *tx)
     .await?;
 
+    // An account that already held the Volunteer role is only marked approved
+    // by the update above, after `ensure_volunteer_in` ran, so copy its role,
+    // skills and specialties to the contact now. Idempotent otherwise.
+    if approve {
+        contacts::sync_volunteer_profile_in(&mut tx, user_id, "", actor_name).await?;
+    }
+
     tx.commit().await?;
     Ok(previous_email)
+}
+
+/// Set one volunteer's specialties on their behalf, for an admin filing them
+/// for a volunteer who has not ticked any (for example one who signed up before
+/// the list existed). `specialties` must already be normalized. Audited on the
+/// volunteer, and copied to their contact's categories like a profile save.
+/// Returns false when the person has no volunteer record.
+pub async fn set_specialties(
+    user_id: &str,
+    specialties: &[String],
+    actor: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool().begin().await?;
+    let current = sqlx::query_as::<_, (Vec<String>, String)>(
+        "SELECT specialties, volunteer_role FROM volunteers WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((current, role)) = current else {
+        return Ok(false);
+    };
+    if current.as_slice() != specialties {
+        sqlx::query("UPDATE volunteers SET specialties = $2 WHERE user_id = $1")
+            .bind(user_id)
+            .bind(specialties)
+            .execute(&mut *tx)
+            .await?;
+        audit::record_in_transaction(
+            &mut tx,
+            audit::Entity::User,
+            user_id,
+            actor,
+            "volunteer specialties",
+            &current.join("; "),
+            &specialties.join("; "),
+        )
+        .await?;
+    }
+    // The role is unchanged, so passing it as the previous one leaves the
+    // contact's title alone.
+    contacts::sync_volunteer_profile_in(&mut tx, user_id, &role, actor).await?;
+    tx.commit().await?;
+    Ok(true)
 }

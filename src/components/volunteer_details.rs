@@ -10,9 +10,12 @@ use leptos::task::spawn_local;
 
 use crate::helpers::volunteer_details::{
     format_dob, VolunteerDetails, VolunteerDetailsView, BACKGROUND_CHECK_CONSENT,
+    VOLUNTEER_SPECIALTIES,
 };
 use crate::server_fns::err_text;
-use crate::server_fns::volunteers::{reveal_volunteer_ssn, save_my_volunteer_details};
+use crate::server_fns::volunteers::{
+    reveal_volunteer_ssn, save_my_volunteer_details, set_volunteer_specialties,
+};
 
 const INPUT_CLASS: &str = "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40";
 const LABEL_CLASS: &str = "text-xs font-medium text-slate-400";
@@ -38,6 +41,50 @@ fn DetailRow(label: &'static str, #[prop(into)] value: String) -> impl IntoView 
     }
 }
 
+/// Add or remove one specialty from a picked list. Order does not matter here:
+/// saving normalizes it to the list's order.
+pub fn toggle_specialty(picked: &mut Vec<String>, name: String, on: bool) {
+    picked.retain(|existing| existing != &name);
+    if on {
+        picked.push(name);
+    }
+}
+
+/// One tick box per entry of [`VOLUNTEER_SPECIALTIES`]. Used on the volunteer
+/// application, the volunteer's own profile, and the admin's specialties edit.
+#[component]
+pub fn SpecialtyChecks(
+    #[prop(into)] selected: Signal<Vec<String>>,
+    on_toggle: Callback<(String, bool)>,
+    /// Greys the boxes out, as the application form does until it is unlocked.
+    #[prop(optional, into)]
+    disabled: Option<Signal<bool>>,
+) -> impl IntoView {
+    let boxes = VOLUNTEER_SPECIALTIES
+        .iter()
+        .map(|name| {
+            let name = name.to_string();
+            let checked_name = name.clone();
+            let toggle_name = name.clone();
+            view! {
+                <label class="flex items-center gap-2 text-sm text-slate-200">
+                    <input
+                        type="checkbox"
+                        class="h-4 w-4 rounded border-slate-600 bg-slate-900"
+                        prop:disabled=move || disabled.is_some_and(|disabled| disabled.get())
+                        prop:checked=move || selected.get().iter().any(|picked| picked == &checked_name)
+                        on:change=move |event| {
+                            on_toggle.run((toggle_name.clone(), event_target_checked(&event)));
+                        }
+                    />
+                    {name}
+                </label>
+            }
+        })
+        .collect_view();
+    view! { <div class="mt-1 grid gap-2 sm:grid-cols-2">{boxes}</div> }
+}
+
 #[component]
 pub fn VolunteerDetailsPanel(
     initial_details: VolunteerDetailsView,
@@ -48,6 +95,10 @@ pub fn VolunteerDetailsPanel(
     is_self: bool,
     /// Only site admins may reveal a Social Security Number.
     is_site_admin: bool,
+    /// Whether the viewer may set this volunteer's specialties for them: an
+    /// operations admin looking at someone else's profile.
+    #[prop(optional)]
+    can_edit_specialties: bool,
 ) -> impl IntoView {
     let details = RwSignal::new(initial_details);
     let user_id = StoredValue::new(user_id);
@@ -56,6 +107,44 @@ pub fn VolunteerDetailsPanel(
     let save_error = RwSignal::new(None::<String>);
     let saving = RwSignal::new(false);
     let saved = RwSignal::new(false);
+
+    // The admin's specialties edit, separate from the owner's full edit form.
+    let editing_specialties = RwSignal::new(false);
+    let specialties_draft = RwSignal::new(Vec::<String>::new());
+    let specialties_error = RwSignal::new(None::<String>);
+    let saving_specialties = RwSignal::new(false);
+
+    let begin_specialties = move |_| {
+        specialties_draft.set(details.get_untracked().specialties);
+        specialties_error.set(None);
+        editing_specialties.set(true);
+    };
+
+    let save_specialties = move |_| {
+        if saving_specialties.get_untracked() {
+            return;
+        }
+        let picked = specialties_draft.get_untracked();
+        if picked.is_empty() {
+            specialties_error.set(Some(
+                "Tick at least one area this volunteer helps with (or Other).".to_string(),
+            ));
+            return;
+        }
+        saving_specialties.set(true);
+        specialties_error.set(None);
+        let target = user_id.get_value();
+        spawn_local(async move {
+            match set_volunteer_specialties(target, picked).await {
+                Ok(stored) => {
+                    details.update(|d| d.specialties = stored);
+                    editing_specialties.set(false);
+                }
+                Err(error) => specialties_error.set(Some(err_text(error))),
+            }
+            saving_specialties.set(false);
+        });
+    };
 
     // Held only as long as this page view.
     let revealed_ssn = RwSignal::new(None::<String>);
@@ -167,12 +256,63 @@ pub fn VolunteerDetailsPanel(
     let read_only = move || {
         let d = details.get();
         let signed_by_guardian = d.signer_is_guardian;
+        let personal_email = d.personal_email.clone();
+        let has_personal_email = !personal_email.is_empty();
         view! {
             <div class="mt-2">
+                <div class="border-b border-slate-800 py-2">
+                    <div class="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <span class=LABEL_CLASS>"Areas they help with"</span>
+                        <span class="flex items-center gap-2">
+                            <span class=if d.specialties.is_empty() { "text-sm text-slate-500 italic" } else { "text-sm text-slate-200" }>
+                                {if d.specialties.is_empty() { "Not provided".to_string() } else { d.specialties.join("; ") }}
+                            </span>
+                            <Show when=move || can_edit_specialties && !editing_specialties.get()>
+                                <button
+                                    on:click=begin_specialties
+                                    class="rounded-full border border-slate-700 px-2 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                                >
+                                    "Edit"
+                                </button>
+                            </Show>
+                        </span>
+                    </div>
+                    <Show when=move || editing_specialties.get()>
+                        <SpecialtyChecks
+                            selected=Signal::derive(move || specialties_draft.get())
+                            on_toggle=Callback::new(move |(name, on): (String, bool)| {
+                                specialties_draft.update(|picked| toggle_specialty(picked, name, on));
+                            })
+                        />
+                        <div class="mt-2 flex items-center gap-2">
+                            <button
+                                on:click=save_specialties
+                                prop:disabled=move || saving_specialties.get()
+                                class="rounded-full bg-primary-500 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-600 disabled:opacity-60"
+                            >
+                                {move || if saving_specialties.get() { "Saving\u{2026}" } else { "Save" }}
+                            </button>
+                            <button
+                                on:click=move |_| editing_specialties.set(false)
+                                class="rounded-full border border-slate-700 px-3 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                            >
+                                "Cancel"
+                            </button>
+                        </div>
+                        <Show when=move || specialties_error.get().is_some()>
+                            <p class="mt-1 text-xs text-rose-300">
+                                {move || specialties_error.get().unwrap_or_default()}
+                            </p>
+                        </Show>
+                    </Show>
+                </div>
                 <DetailRow label="Skills and area of focus" value=d.skills_focus.clone() />
                 <DetailRow label="Volunteer role" value=d.volunteer_role.clone() />
                 <DetailRow label="Date of birth" value=format_dob(&d.date_of_birth) />
                 {ssn_row()}
+                <Show when=move || has_personal_email>
+                    <DetailRow label="Personal email" value=personal_email.clone() />
+                </Show>
                 <DetailRow label="Phone" value=d.phone.clone() />
                 <DetailRow label="Home address" value=d.home_address.clone() />
                 <DetailRow label="Emergency contact" value=d.emergency_full_name() />
@@ -201,6 +341,16 @@ pub fn VolunteerDetailsPanel(
         let has_ssn = details.get().has_ssn;
         view! {
             <div class="mt-4 space-y-4">
+                <div>
+                    <label class=LABEL_CLASS>"Areas you help with " <span class="text-rose-400" aria-hidden="true">"*"</span></label>
+                    <SpecialtyChecks
+                        selected=Signal::derive(move || draft.get().specialties)
+                        on_toggle=Callback::new(move |(name, on): (String, bool)| {
+                            draft.update(|d| toggle_specialty(&mut d.specialties, name, on));
+                        })
+                    />
+                </div>
+
                 <div>
                     <label class=LABEL_CLASS>"Skills and area of focus"</label>
                     <textarea

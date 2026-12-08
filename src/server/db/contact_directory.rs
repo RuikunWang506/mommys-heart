@@ -325,7 +325,9 @@ pub async fn search_page(
         (
             DIRECTORY_COLUMNS,
             DISPLAY_NAME_SQL,
-            "OR u.first_name ILIKE $2 OR u.last_name ILIKE $2 OR u.email ILIKE $2",
+            "OR u.first_name ILIKE $2 OR u.last_name ILIKE $2 OR u.email ILIKE $2
+             OR EXISTS (SELECT 1 FROM volunteers v
+                        WHERE v.user_id = c.user_id AND v.personal_email ILIKE $2)",
         )
     } else {
         (SAFE_DIRECTORY_COLUMNS, SAFE_DISPLAY_NAME_SQL, "")

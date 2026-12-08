@@ -353,7 +353,9 @@ pub fn ProfilePage() -> impl IntoView {
         };
 
         // The details submitted with the agreement, for the owner and admins.
-        // Absent for volunteers who predate the details form.
+        // Absent for volunteers who predate the details form, except that an
+        // operations admin still sees the panel for an approved volunteer so
+        // they can tick that volunteer's specialties.
         let volunteer_details = move || {
             let Some(p) = profile.get() else {
                 return ().into_any();
@@ -361,7 +363,10 @@ pub fn ProfilePage() -> impl IntoView {
             let Some(volunteer) = p.volunteer.clone() else {
                 return ().into_any();
             };
-            if !volunteer.details.is_present() {
+            let can_edit_specialties = !p.is_self && state.has_operations_admin_permissions();
+            let admin_can_fill =
+                can_edit_specialties && volunteer.status == VolunteerStatus::Approved;
+            if !volunteer.details.is_present() && !admin_can_fill {
                 return ().into_any();
             }
             view! {
@@ -370,6 +375,7 @@ pub fn ProfilePage() -> impl IntoView {
                     user_id=p.id.clone()
                     is_self=p.is_self
                     is_site_admin=state.is_site_admin()
+                    can_edit_specialties=can_edit_specialties
                 />
             }
             .into_any()
