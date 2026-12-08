@@ -104,8 +104,8 @@ const SECTION_1: &[Q] = &[
         key: "Address is confidential",
         values: &["Yes", "Unsure"],
     }),
-    Q::new("Phone", "Phone", Phone).optional(),
-    Q::new("Email", "Email", Email).optional(),
+    Q::new("Phone", "Phone", Phone),
+    Q::new("Email", "Email", Email),
     Q::new(
         "Safe contact methods",
         "Safe contact methods",
@@ -412,8 +412,7 @@ const SECTION_5: &[Q] = &[
         "Veteran status",
         "Veteran status",
         Select(&["Yes", "No", "Declined"]),
-    )
-    .optional(),
+    ),
 ];
 
 // ── Section 6: income, employment, benefits ──────────────────────────────────
