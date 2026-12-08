@@ -443,10 +443,33 @@ pub async fn finish_task(task: &MailTaskRecord) -> Result<(), sqlx::Error> {
         .execute(&mut *tx)
         .await?;
     }
+
+    // Log the send, with its subject and message, on every contact it reached,
+    // in the same transaction so the outreach history matches what was delivered.
+    // The contacts join skips recipients whose contact has since been deleted.
+    sqlx::query(
+        "INSERT INTO contact_communications
+             (id, contact_id, kind, body, author_id, author_name, occurred_at, mail_task_id)
+         SELECT 'comm-' || replace(gen_random_uuid()::text, '-', ''),
+                r.contact_id, 'outreach',
+                'Group email: ' || t.subject || E'\\n\\n' || t.body,
+                t.created_by_id, t.created_by_name,
+                COALESCE(r.finished_at, now()), t.id
+         FROM contact_mail_recipients r
+         JOIN contact_mail_tasks t ON t.id = r.task_id
+         JOIN contacts c ON c.id = r.contact_id
+         WHERE r.task_id = $1 AND r.status = 'accepted'
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&task.id)
+    .execute(&mut *tx)
+    .await?;
+
     tx.commit().await
 }
 
 /// Close tasks interrupted by a process stop; their in-memory outcomes are unknown.
+/// Recipients accepted before the stop get no outreach entry, as their outcomes were only in memory.
 pub async fn fail_interrupted_tasks() -> Result<(), sqlx::Error> {
     let mut tx = pool().begin().await?;
     let detail =
