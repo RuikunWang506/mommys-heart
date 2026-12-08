@@ -201,12 +201,14 @@ pub fn CaseIntakePage() -> impl IntoView {
                                 <div class=PAGE_WIDTH>
                                 {(!was_sent).then(|| view! { <h1 class=PAGE_TITLE>"Case intake"</h1> })}
                                 <div class=if was_sent { "mx-auto max-w-[1036px] space-y-6" } else { "mx-auto max-w-4xl space-y-6" }>
+                                // Back to the case this intake belongs to, not the top of
+                                // the case list, which for an admin may not even list it.
                                 {(!was_sent).then(|| view! {
                                     <A
-                                        href="/cases"
+                                        href=CaseTab::Overview.href(&case.id)
                                         attr:class="inline-flex items-center gap-1 text-sm font-medium text-slate-400 hover:text-slate-200"
                                     >
-                                        "\u{2190} Back to cases"
+                                        "\u{2190} Back to the case"
                                     </A>
                                 })}
                                 {heading}
