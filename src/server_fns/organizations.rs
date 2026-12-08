@@ -209,6 +209,73 @@ pub async fn update_organization(
         .map_err(ServerFnError::new)
 }
 
+/// One person filed under an organization whose work details could fill the
+/// organization's missing address, phone or website.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OfficeSuggestion {
+    pub contact_id: String,
+    pub contact_name: String,
+    pub job_title: String,
+    pub values: Vec<crate::helpers::office_details::OfficeValue>,
+}
+
+/// The people filed under an organization who could fill in its missing office
+/// details, each with only the values the organization lacks. Empty when the
+/// organization already has an address, phone and website.
+#[server(prefix = "/api")]
+pub async fn organization_office_suggestions(
+    id: String,
+) -> Result<Vec<OfficeSuggestion>, ServerFnError> {
+    use crate::server::db::organizations;
+    use crate::server::permissions::require_user;
+
+    let user = require_user().await?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server_fns::crm::require_staff(&user)?;
+    organizations::office_suggestions(&id)
+        .await
+        .map_err(ServerFnError::new)
+}
+
+/// Copy the chosen office details from one of the organization's people into
+/// fields the organization has left blank. The values are worked out again here
+/// rather than taken from the browser, and a field someone filled in meanwhile
+/// is left alone. Returns the fields that were filled.
+#[server(prefix = "/api", input = leptos::server_fn::codec::Json)]
+pub async fn fill_organization_office(
+    id: String,
+    contact_id: String,
+    fields: Vec<crate::helpers::office_details::OfficeField>,
+) -> Result<Vec<crate::helpers::office_details::OfficeField>, ServerFnError> {
+    use crate::server::db::organizations;
+    use crate::server::permissions::require_user;
+
+    let user = require_user().await?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server_fns::crm::require_staff(&user)?;
+    if fields.is_empty() {
+        return Err(ServerFnError::new("Choose at least one detail to add."));
+    }
+    let suggestion = organizations::office_suggestions(&id)
+        .await
+        .map_err(ServerFnError::new)?
+        .into_iter()
+        .find(|s| s.contact_id == contact_id)
+        .ok_or_else(|| {
+            ServerFnError::new(
+                "That person no longer has details this organization is missing. Reload and try again.",
+            )
+        })?;
+    let chosen: Vec<_> = suggestion
+        .values
+        .into_iter()
+        .filter(|value| fields.contains(&value.field))
+        .collect();
+    organizations::fill_office(&id, &suggestion.contact_name, &chosen, &user.id, &user.full_name())
+        .await
+        .map_err(ServerFnError::new)
+}
+
 /// Archive or restore an organization. Archiving hides it from pickers while
 /// leaving every existing contact and grant reference intact.
 #[server(prefix = "/api")]

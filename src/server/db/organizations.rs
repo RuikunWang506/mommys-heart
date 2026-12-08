@@ -287,3 +287,171 @@ pub async fn set_archived(
     .await?;
     tx.commit().await
 }
+
+/// How many of an organization's people are considered for office details.
+/// Most organizations have a handful; this only bounds a very large one.
+const OFFICE_PEOPLE_LIMIT: i64 = 200;
+
+#[derive(sqlx::FromRow)]
+struct OfficePersonRow {
+    id: String,
+    first_name: String,
+    last_name: String,
+    preferred_name: String,
+    job_title: String,
+    email: String,
+    phone: String,
+    address: String,
+    website: String,
+    types: Vec<String>,
+    has_account: bool,
+    archived: bool,
+}
+
+/// The people filed under an organization who could fill its missing office
+/// details. See [`crate::helpers::office_details`] for who counts.
+pub async fn office_suggestions(
+    organization_id: &str,
+) -> Result<Vec<crate::server_fns::organizations::OfficeSuggestion>, sqlx::Error> {
+    use crate::helpers::office_details::{suggest, AffiliatedPerson, OrganizationOffice};
+    use crate::server_fns::contacts::ContactType;
+    use crate::server_fns::organizations::OfficeSuggestion;
+
+    let Some(org) = get(organization_id).await? else {
+        return Err(sqlx::Error::RowNotFound);
+    };
+    let office = OrganizationOffice {
+        address: org.address,
+        phone: org.phone,
+        website: org.website,
+    };
+    if !office.missing_any() {
+        return Ok(Vec::new());
+    }
+
+    let people = sqlx::query_as::<_, OfficePersonRow>(
+        "SELECT c.id, c.first_name, c.last_name, c.preferred_name, c.job_title,
+                c.email, c.phone, c.address, c.website, c.types,
+                (c.user_id IS NOT NULL AND c.user_id <> '') AS has_account, c.archived
+         FROM contacts c
+         WHERE c.organization_id = $1 AND NOT c.archived
+         ORDER BY c.updated_at DESC, c.id
+         LIMIT $2",
+    )
+    .bind(organization_id)
+    .bind(OFFICE_PEOPLE_LIMIT)
+    .fetch_all(pool())
+    .await?;
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let ids: Vec<String> = people.iter().map(|p| p.id.clone()).collect();
+    let properties: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT contact_id, key, value FROM contact_properties
+         WHERE contact_id = ANY($1) ORDER BY contact_id, ord",
+    )
+    .bind(&ids)
+    .fetch_all(pool())
+    .await?;
+
+    let mut suggestions = Vec::new();
+    for row in people {
+        let person = AffiliatedPerson {
+            types: row.types.iter().filter_map(|t| ContactType::from_slug(t)).collect(),
+            has_account: row.has_account,
+            archived: row.archived,
+            email: row.email,
+            phone: row.phone,
+            address: row.address,
+            website: row.website,
+            properties: properties
+                .iter()
+                .filter(|(contact_id, _, _)| *contact_id == row.id)
+                .map(|(_, key, value)| (key.clone(), value.clone()))
+                .collect(),
+        };
+        let values = suggest(&office, &person);
+        if values.is_empty() {
+            continue;
+        }
+        let given = if row.preferred_name.trim().is_empty() {
+            row.first_name.trim()
+        } else {
+            row.preferred_name.trim()
+        };
+        let contact_name = format!("{given} {}", row.last_name.trim()).trim().to_string();
+        suggestions.push(OfficeSuggestion {
+            contact_id: row.id,
+            contact_name,
+            job_title: row.job_title.trim().to_string(),
+            values,
+        });
+    }
+    Ok(suggestions)
+}
+
+/// Fill the organization's blank office fields with these values, leaving any
+/// field that already has something in it. Each filled field is recorded in the
+/// organization's change log. Returns the fields that were filled.
+pub async fn fill_office(
+    organization_id: &str,
+    contact_name: &str,
+    values: &[crate::helpers::office_details::OfficeValue],
+    actor_user_id: &str,
+    actor: &str,
+) -> Result<Vec<crate::helpers::office_details::OfficeField>, sqlx::Error> {
+    use crate::helpers::office_details::OfficeField;
+    use crate::server_fns::crm::MAX_SHORT_TEXT;
+
+    let mut tx = pool().begin().await?;
+    audit::set_actor_in_transaction(&mut tx, actor_user_id).await?;
+    let current: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT address, phone, website FROM organizations WHERE id = $1 FOR UPDATE",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((address, phone, website)) = current else {
+        return Err(sqlx::Error::RowNotFound);
+    };
+
+    let mut filled = Vec::new();
+    for value in values {
+        let (column, existing) = match value.field {
+            OfficeField::Address => ("address", &address),
+            OfficeField::Phone => ("phone", &phone),
+            OfficeField::Website => ("website", &website),
+        };
+        if !existing.trim().is_empty() || filled.contains(&value.field) {
+            continue;
+        }
+        let new_value: String = value.value.trim().chars().take(MAX_SHORT_TEXT).collect();
+        if new_value.is_empty() {
+            continue;
+        }
+        sqlx::query(&format!(
+            "UPDATE organizations SET {column} = $2, updated_at = now() WHERE id = $1"
+        ))
+        .bind(organization_id)
+        .bind(&new_value)
+        .execute(&mut *tx)
+        .await?;
+        audit::record_in_transaction(
+            &mut tx,
+            audit::Entity::Organization,
+            organization_id,
+            actor,
+            column,
+            "",
+            &format!(
+                "{new_value} (from {contact_name}\u{2019}s {})",
+                value.source.trim_start_matches("their ")
+            ),
+        )
+        .await?;
+        filled.push(value.field);
+    }
+    tx.commit().await?;
+    Ok(filled)
+}

@@ -16,6 +16,7 @@ pub mod format;
 pub mod new_case_fields;
 pub mod new_case_folders;
 pub mod new_crm_fields;
+pub mod office_details;
 pub mod sections;
 pub mod terms;
 pub mod visibility;

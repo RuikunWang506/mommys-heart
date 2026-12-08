@@ -25,9 +25,11 @@ use crate::server_fns::contacts::{
 };
 use crate::server_fns::err_text;
 use crate::server_fns::grants::{list_grants, Grant, GrantFilters};
+use crate::helpers::office_details::OfficeField;
 use crate::server_fns::organizations::{
-    create_organization, list_organizations, load_organization, set_organization_archived,
-    update_organization, Organization, OrganizationFilters, OrganizationInput, OrganizationKind,
+    create_organization, fill_organization_office, list_organizations, load_organization,
+    organization_office_suggestions, set_organization_archived, update_organization,
+    OfficeSuggestion, Organization, OrganizationFilters, OrganizationInput, OrganizationKind,
 };
 use crate::server_fns::property_filters::{
     self, PropertyFacetScope, PropertyFilter, PropertySubject,
@@ -488,6 +490,10 @@ fn OrganizationDetail(organization_id: String) -> impl IntoView {
                 .into_any()
             }}
 
+            <Show when=move || can_manage && !editing.get()>
+                <OfficeDetailsSuggestions organization_id=id.get_value() reload />
+            </Show>
+
             <Show when=move || can_manage>
                 <OrganizationPropertiesPanel organization_id=id.get_value() />
             </Show>
@@ -760,6 +766,141 @@ fn confirm_move(person: &str, current: &str, target: &str) -> bool {
     {
         let _ = (person, current, target);
         false
+    }
+}
+
+/// Offers to fill an organization's blank address, phone and website from the
+/// work details of people filed under it. Shows nothing when the organization
+/// has all three, or when nobody has details to offer.
+#[component]
+fn OfficeDetailsSuggestions(organization_id: String, reload: RwSignal<u32>) -> impl IntoView {
+    let id = StoredValue::new(organization_id);
+    let suggestions = RwSignal::new(Vec::<OfficeSuggestion>::new());
+    let notice = RwSignal::new(String::new());
+    let error = RwSignal::new(String::new());
+    let busy = RwSignal::new(String::new());
+
+    Effect::new(move |_| {
+        reload.track();
+        spawn_local(async move {
+            match organization_office_suggestions(id.get_value()).await {
+                Ok(found) => {
+                    let _ = suggestions.try_set(found);
+                }
+                // The suggestions are a convenience; failing to load them should
+                // not put an error on an otherwise working page.
+                Err(_) => {
+                    let _ = suggestions.try_set(Vec::new());
+                }
+            }
+        });
+    });
+
+    let fill = move |contact_id: String, fields: Vec<OfficeField>| {
+        if !busy.get_untracked().is_empty() {
+            return;
+        }
+        if fields.is_empty() {
+            error.set("Tick at least one detail to add.".to_string());
+            return;
+        }
+        busy.set(contact_id.clone());
+        error.set(String::new());
+        notice.set(String::new());
+        spawn_local(async move {
+            match fill_organization_office(id.get_value(), contact_id, fields).await {
+                Ok(filled) => {
+                    let names = filled
+                        .iter()
+                        .map(|f| f.label().to_lowercase())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = notice.try_set(if filled.is_empty() {
+                        "Nothing was added: those details were filled in meanwhile.".to_string()
+                    } else {
+                        format!("Added the {names}.")
+                    });
+                    reload.update(|r| *r += 1);
+                }
+                Err(e) => {
+                    let _ = error.try_set(err_text(e));
+                }
+            }
+            let _ = busy.try_set(String::new());
+        });
+    };
+
+    view! {
+        <Show when=move || !suggestions.get().is_empty() || !notice.get().is_empty()>
+            <div class=PANEL>
+                <h3 class="text-sm font-semibold text-slate-200">"Fill in missing office details"</h3>
+                <p class="mt-1 text-xs text-slate-500">
+                    "From the work details of people filed under this organization. Check each value first: nothing changes until you add it, and fields that already have something are never replaced."
+                </p>
+                <Show when=move || !notice.get().is_empty()>
+                    <p class="mt-3 text-sm text-emerald-300" role="status">{move || notice.get()}</p>
+                </Show>
+                <Show when=move || !error.get().is_empty()>
+                    <p class="mt-3 text-sm text-rose-300">{move || error.get()}</p>
+                </Show>
+                <ul class="mt-3 space-y-3">
+                    {move || suggestions.get().into_iter().map(|suggestion| {
+                        let contact_id = suggestion.contact_id.clone();
+                        let chosen = RwSignal::new(
+                            suggestion.values.iter().map(|v| v.field).collect::<Vec<_>>(),
+                        );
+                        let title = if suggestion.job_title.is_empty() {
+                            suggestion.contact_name.clone()
+                        } else {
+                            format!("{}, {}", suggestion.contact_name, suggestion.job_title)
+                        };
+                        let row_id = StoredValue::new(contact_id.clone());
+                        let is_busy = move || busy.get() == row_id.get_value();
+                        view! {
+                            <li class="rounded-xl border border-slate-800 bg-slate-950 p-3">
+                                <p class="text-sm font-medium text-slate-100">{title}</p>
+                                <div class="mt-2 space-y-1.5">
+                                    {suggestion.values.into_iter().map(|value| {
+                                        let field = value.field;
+                                        view! {
+                                            <label class="flex items-start gap-2 text-sm text-slate-200">
+                                                <input
+                                                    type="checkbox"
+                                                    class="mt-1"
+                                                    prop:checked=move || chosen.get().contains(&field)
+                                                    on:change=move |ev| {
+                                                        let on = event_target_checked(&ev);
+                                                        chosen.update(|list| {
+                                                            list.retain(|f| *f != field);
+                                                            if on {
+                                                                list.push(field);
+                                                            }
+                                                        });
+                                                    }
+                                                />
+                                                <span>
+                                                    <span class="text-slate-400">{field.label()} ": "</span>
+                                                    <span class="whitespace-pre-wrap">{value.value}</span>
+                                                    <span class="block text-xs text-slate-500">"From " {value.source}</span>
+                                                </span>
+                                            </label>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                                <button
+                                    type="button"
+                                    on:click=move |_| fill(contact_id.clone(), chosen.get_untracked())
+                                    class="mt-3 rounded-full border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                                    disabled=is_busy
+                                >
+                                    {move || if is_busy() { "Adding\u{2026}" } else { "Add to organization" }}
+                                </button>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </div>
+        </Show>
     }
 }
 
