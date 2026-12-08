@@ -1003,6 +1003,11 @@ pub fn CaseDetail(
                         .into_iter()
                         .map(|p| {
                             let value = p.value.clone();
+                            // A long answer (pasted notes, a summary) reads as a
+                            // paragraph under its name, with its own line breaks
+                            // kept. Beside the name it would squeeze the name into
+                            // a one-letter column and right-align every line.
+                            let long = is_long_property_value(&value);
                             // A long property name is free text, so it must be
                             // able to wrap mid-token; otherwise it sets the row's
                             // intrinsic width and stretches the whole page.
@@ -1015,14 +1020,22 @@ pub fn CaseDetail(
                                     .into_any()
                             } else {
                                 view! {
-                                    <span class="min-w-0 wrap-anywhere text-slate-200 sm:text-right">
+                                    <span class=if long {
+                                        "min-w-0 wrap-anywhere whitespace-pre-wrap text-slate-200"
+                                    } else {
+                                        "min-w-0 wrap-anywhere whitespace-pre-wrap text-slate-200 sm:max-w-[60%] sm:text-right"
+                                    }>
                                         {value}
                                     </span>
                                 }
                                     .into_any()
                             };
                             view! {
-                                <div class="flex flex-col gap-1 border-b border-slate-800 py-1.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                                <div class=if long {
+                                    "flex flex-col gap-1 border-b border-slate-800 py-1.5 text-sm"
+                                } else {
+                                    "flex flex-col gap-1 border-b border-slate-800 py-1.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
+                                }>
                                     <span class="min-w-0 wrap-anywhere text-slate-400 sm:flex-1">{p.key}</span>
                                     {shown}
                                 </div>
@@ -2318,4 +2331,11 @@ pub fn CaseDetail(
             </div>
         </div>
     }
+}
+
+/// Whether a case property's value is long enough to show under its name
+/// rather than beside it: several lines, or more than fits on one.
+fn is_long_property_value(value: &str) -> bool {
+    let value = value.trim();
+    value.contains('\n') || value.chars().count() > 80
 }
