@@ -37,7 +37,7 @@ impl CaseTab {
             CaseTab::SocialServices => "Social services",
             CaseTab::CareerBuilding => "Career building",
             CaseTab::CaseNotes => "Case notes",
-            CaseTab::OtherDocuments => "Documents",
+            CaseTab::OtherDocuments => "Other documents",
             CaseTab::Activity => "Activity / Change log",
             CaseTab::Closing => "Closing",
         }
