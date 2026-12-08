@@ -448,6 +448,8 @@ fn ContactSummary(contact: Contact) -> impl IntoView {
             </div>
             {row("Job title", contact.job_title.clone())}
             {row("Email", contact.email.clone())}
+            {(!contact.personal_email.is_empty())
+                .then(|| row("Personal email", contact.personal_email.clone()))}
             {row("Phone", contact.phone.clone())}
             {row("Mobile", contact.mobile.clone())}
             {row("Address", contact.address.clone())}
