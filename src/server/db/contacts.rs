@@ -36,6 +36,7 @@ struct ContactRow {
     linked_email: Option<String>,
     linked_role: Option<String>,
     has_account_field_conflict: bool,
+    personal_email: String,
 }
 
 impl From<ContactRow> for Contact {
@@ -68,6 +69,7 @@ impl From<ContactRow> for Contact {
             user_id: row.user_id.unwrap_or_default(),
             linked_email: row.linked_email.unwrap_or_default(),
             linked_role: row.linked_role.as_deref().and_then(AccountRole::from_slug),
+            personal_email: row.personal_email,
             has_account_field_conflict: row.has_account_field_conflict,
             openable_profile_id: String::new(),
         }
@@ -124,7 +126,8 @@ const SELECT_COLUMNS: &str = "c.id,
      (c.user_id IS NOT NULL) AS account_linked, c.user_id,
      u.email AS linked_email, u.role AS linked_role,
      EXISTS (SELECT 1 FROM contact_account_conflicts conflict
-             WHERE conflict.contact_id = c.id) AS has_account_field_conflict";
+             WHERE conflict.contact_id = c.id) AS has_account_field_conflict,
+     COALESCE(vol.personal_email, '') AS personal_email";
 
 /// CRM-owned values only: account linkage and private account projections are withheld.
 const SAFE_SELECT_COLUMNS: &str = "c.id, c.first_name, c.last_name, c.preferred_name,
@@ -133,11 +136,12 @@ const SAFE_SELECT_COLUMNS: &str = "c.id, c.first_name, c.last_name, c.preferred_
      c.source, c.description, c.do_not_contact, c.archived,
      (c.user_id IS NOT NULL) AS account_linked,
      NULL::text AS user_id, NULL::text AS linked_email, NULL::text AS linked_role,
-     false AS has_account_field_conflict";
+     false AS has_account_field_conflict, ''::text AS personal_email";
 
 const FROM_JOINS: &str = "FROM contacts c
      LEFT JOIN organizations o ON o.id = c.organization_id
-     LEFT JOIN users u ON u.id = c.user_id";
+     LEFT JOIN users u ON u.id = c.user_id
+     LEFT JOIN volunteers vol ON vol.user_id = c.user_id";
 
 const PERSON_NAME_SQL: &str = "nullif(
      btrim(coalesce(nullif(c.preferred_name, ''), c.first_name) || ' ' || c.last_name),
