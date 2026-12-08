@@ -390,7 +390,7 @@ pub fn CaseNotesPanel(case_id: String, can_add: bool) -> impl IntoView {
                     </div>
                     <Show when=move || can_add>
                         <A href=new_href.clone() attr:class="rounded-full bg-primary-500 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-600">
-                            "+ New structured note"
+                            "+ New case note"
                         </A>
                     </Show>
                 </div>
