@@ -1,9 +1,9 @@
 //! "Possible duplicates" on Manage Cases: cases with the same name, and
 //! contacts that share a name, email, or phone number.
 //!
-//! The check runs only when someone asks for it, and it never changes a record.
-//! It lists the facts that help decide which record to keep (case number,
-//! status, clients, how much work is on each) with a link to open each one.
+//! The check runs only when someone asks for it. It lists the facts that help
+//! decide which record to keep, and site admins can merge a group of contacts
+//! after a preview.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -12,10 +12,12 @@ use leptos_router::components::A;
 use crate::components::loading::Loading;
 use crate::helpers::format::badge_pill;
 use crate::server_fns::duplicates::{
-    possible_duplicates, set_duplicate_dismissed, DuplicateCase, DuplicateContact, DuplicateKind,
-    DuplicateReport, MAX_GROUPS,
+    merge_contacts, possible_duplicates, preview_contact_merge, set_duplicate_dismissed,
+    ContactMergePreview, DuplicateCase, DuplicateContact, DuplicateKind, DuplicateReport,
+    MAX_GROUPS,
 };
 use crate::server_fns::err_text;
+use crate::state::AppState;
 
 fn plural(count: i64, one: &str, many: &str) -> String {
     if count == 1 {
@@ -27,6 +29,7 @@ fn plural(count: i64, one: &str, many: &str) -> String {
 
 #[component]
 pub fn PossibleDuplicates() -> impl IntoView {
+    let can_merge = expect_context::<AppState>().is_site_admin();
     let report = RwSignal::new(None::<DuplicateReport>);
     let loading = RwSignal::new(false);
     let error = RwSignal::new(String::new());
@@ -65,6 +68,8 @@ pub fn PossibleDuplicates() -> impl IntoView {
         },
     );
 
+    let reload = Callback::new(move |()| load());
+
     let results = move || {
         if loading.get() {
             return view! { <Loading label="Checking for duplicates…" /> }.into_any();
@@ -93,7 +98,13 @@ pub fn PossibleDuplicates() -> impl IntoView {
                     </label>
                 })}
                 <CaseGroups found=found.clone() set_dismissed=set_dismissed saving=saving />
-                <ContactGroups found=found set_dismissed=set_dismissed saving=saving />
+                <ContactGroups
+                    found=found
+                    set_dismissed=set_dismissed
+                    saving=saving
+                    can_merge=can_merge
+                    reload=reload
+                />
             </div>
         }
         .into_any()
@@ -105,7 +116,7 @@ pub fn PossibleDuplicates() -> impl IntoView {
                 <div>
                     <h2 class="text-base font-semibold text-slate-100">"Possible duplicates"</h2>
                     <p class="mt-1 text-sm text-slate-400">
-                        "Cases with the same name, and contacts that share a name, email, or phone number. Nothing is changed here: open each record, decide which one to keep, then withdraw or archive the extra one. If they are different people, mark the group as not duplicates."
+                        "Cases with the same name, and contacts that share a name, email, or phone number. Nothing changes until you confirm. Site admins can merge duplicate contacts here; for cases, open each record, decide which one to keep, then withdraw the extra one. If they are different people, mark the group as not duplicates."
                     </p>
                 </div>
                 <button
@@ -219,6 +230,8 @@ fn ContactGroups(
     found: DuplicateReport,
     set_dismissed: Callback<(DuplicateKind, Vec<String>, bool)>,
     saving: RwSignal<bool>,
+    can_merge: bool,
+    reload: Callback<()>,
 ) -> impl IntoView {
     if !found.contacts_checked {
         return view! {
@@ -275,10 +288,14 @@ fn ContactGroups(
                             <div class="divide-y divide-slate-800">
                                 {group
                                     .contacts
+                                    .clone()
                                     .into_iter()
                                     .map(|contact| view! { <ContactRow contact=contact /> })
                                     .collect_view()}
                             </div>
+                            {(can_merge && !dismissed).then(|| view! {
+                                <MergePanel contacts=group.contacts.clone() reload=reload />
+                            })}
                         </div>
                     }
                 })
@@ -367,6 +384,194 @@ fn GroupBar(
             >
                 {text}
             </button>
+        </div>
+    }
+}
+
+/// The contact a merge should keep by default: the one that signs in, then the
+/// one linked to the most cases.
+fn default_keep(contacts: &[DuplicateContact]) -> String {
+    contacts
+        .iter()
+        .max_by_key(|c| (c.has_account, c.case_count))
+        .map(|c| c.id.clone())
+        .unwrap_or_default()
+}
+
+/// Merge a group of contacts into one, after a preview of what moves and what
+/// is not kept.
+#[component]
+fn MergePanel(contacts: Vec<DuplicateContact>, reload: Callback<()>) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let keep = RwSignal::new(default_keep(&contacts));
+    let preview = RwSignal::new(None::<ContactMergePreview>);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(String::new());
+    let ids = StoredValue::new(contacts.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+    let group_name = StoredValue::new(format!("merge-{}", ids.get_value().join("-")));
+
+    let load_preview = move || {
+        let keep_id = keep.get_untracked();
+        let others: Vec<String> = ids
+            .get_value()
+            .into_iter()
+            .filter(|id| *id != keep_id)
+            .collect();
+        preview.set(None);
+        error.set(String::new());
+        busy.set(true);
+        spawn_local(async move {
+            match preview_contact_merge(keep_id, others).await {
+                Ok(found) => preview.set(Some(found)),
+                Err(e) => error.set(err_text(e)),
+            }
+            busy.set(false);
+        });
+    };
+
+    let confirm = move |_| {
+        let keep_id = keep.get_untracked();
+        let others: Vec<String> = ids
+            .get_value()
+            .into_iter()
+            .filter(|id| *id != keep_id)
+            .collect();
+        busy.set(true);
+        error.set(String::new());
+        spawn_local(async move {
+            match merge_contacts(keep_id, others).await {
+                Ok(_) => {
+                    open.set(false);
+                    reload.run(());
+                }
+                Err(e) => error.set(err_text(e)),
+            }
+            busy.set(false);
+        });
+    };
+
+    let summary = move || {
+        preview.get().map(|p| {
+            let moved = [
+                (p.communications > 0)
+                    .then(|| plural(p.communications, "outreach entry", "outreach entries")),
+                (p.case_links > 0).then(|| plural(p.case_links, "case link", "case links")),
+                (p.funding_links > 0)
+                    .then(|| plural(p.funding_links, "grant or funding record", "grant or funding records")),
+                (p.new_categories > 0).then(|| plural(p.new_categories, "category", "categories")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            let moved = if moved.is_empty() {
+                "Nothing else is linked to them.".to_string()
+            } else {
+                format!("Moves to {}: {}.", p.kept_name, moved.join(", "))
+            };
+            let filled = (!p.filled_fields.is_empty())
+                .then(|| format!("Fills in blank fields: {}.", p.filled_fields.join(", ")));
+            view! {
+                <div class="space-y-2 text-sm text-slate-300">
+                    <p>
+                        {format!(
+                            "Keeps {} and archives {}.",
+                            p.kept_name,
+                            p.merged_names.join(", ")
+                        )}
+                    </p>
+                    <p>{moved}</p>
+                    {filled.map(|text| view! { <p>{text}</p> })}
+                    {p.becomes_do_not_contact.then(|| view! {
+                        <p class="text-rose-300">
+                            "A merged contact is marked do not contact, so the kept contact will be too."
+                        </p>
+                    })}
+                    {(!p.differing.is_empty()).then(|| view! {
+                        <div>
+                            <p>"These details differ and are saved as a note on the kept contact instead:"</p>
+                            <ul class="mt-1 list-disc pl-5 text-slate-400">
+                                {p.differing.iter().map(|line| view! { <li>{line.clone()}</li> }).collect_view()}
+                            </ul>
+                        </div>
+                    })}
+                </div>
+            }
+        })
+    };
+
+    view! {
+        <div class="border-t border-slate-800 px-4 py-3">
+            <Show
+                when=move || open.get()
+                fallback=move || view! {
+                    <button
+                        type="button"
+                        on:click=move |_| {
+                            open.set(true);
+                            load_preview();
+                        }
+                        class="rounded-full border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                    >
+                        "Merge these contacts…"
+                    </button>
+                }
+            >
+                <div class="space-y-3">
+                    <fieldset class="space-y-1">
+                        <legend class="text-xs font-medium text-slate-400">"Keep this contact"</legend>
+                        {contacts
+                            .clone()
+                            .into_iter()
+                            .map(|contact| {
+                                let id = contact.id.clone();
+                                let checked_id = id.clone();
+                                let label = if contact.name.is_empty() {
+                                    contact.id.clone()
+                                } else {
+                                    format!("{} ({})", contact.name, contact.id)
+                                };
+                                view! {
+                                    <label class="flex items-center gap-2 text-sm text-slate-200">
+                                        <input
+                                            type="radio"
+                                            name=group_name.get_value()
+                                            prop:checked=move || keep.get() == checked_id
+                                            prop:disabled=move || busy.get()
+                                            on:change=move |_| {
+                                                keep.set(id.clone());
+                                                load_preview();
+                                            }
+                                        />
+                                        {label}
+                                    </label>
+                                }
+                            })
+                            .collect_view()}
+                    </fieldset>
+                    {summary}
+                    <Show when=move || !error.get().is_empty()>
+                        <p class="text-sm text-rose-300">{move || error.get()}</p>
+                    </Show>
+                    <div class="flex gap-2">
+                        <button
+                            type="button"
+                            on:click=confirm
+                            prop:disabled=move || busy.get() || preview.with(Option::is_none)
+                            class="rounded-full bg-primary-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                            "Merge"
+                        </button>
+                        <button
+                            type="button"
+                            on:click=move |_| open.set(false)
+                            prop:disabled=move || busy.get()
+                            class="rounded-full border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                        >
+                            "Cancel"
+                        </button>
+                    </div>
+                </div>
+            </Show>
         </div>
     }
 }
