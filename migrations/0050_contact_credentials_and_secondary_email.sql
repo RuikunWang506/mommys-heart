@@ -7,5 +7,5 @@
 --   one. It is shown, searched and exported, but mail is still sent to the main
 --   email and duplicate checks still compare the main email only.
 ALTER TABLE contacts
-    ADD COLUMN credentials TEXT NOT NULL DEFAULT '',
-    ADD COLUMN secondary_email TEXT NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS credentials TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS secondary_email TEXT NOT NULL DEFAULT '';

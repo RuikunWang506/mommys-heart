@@ -611,7 +611,7 @@ fn OrganizationPeoplePanel(
             view! {
                 <div class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 p-3">
                     <div>
-                        <A href=href attr:class="text-sm font-medium text-slate-100 hover:text-primary-300">{person.display_name()}</A>
+                        <A href=href attr:class="text-sm font-medium text-slate-100 hover:text-primary-300">{person.display_name_with_credentials()}</A>
                         {(!title.is_empty()).then(|| view! { <span class="ml-2 text-xs text-slate-500">{title}</span> })}
                         {archived.then(|| view! { <span class=badge_pill("bg-slate-700/40 text-slate-300 ring-1 ring-slate-600")>"Archived"</span> })}
                     </div>
