@@ -91,7 +91,7 @@ pub fn ContactDetail(contact_id: String) -> impl IntoView {
                 let Some(person) = contact.get() else {
                     return ().into_any();
                 };
-                let name = person.display_name();
+                let name = person.display_name_with_credentials();
                 let archived = person.archived;
                 let do_not_contact = person.do_not_contact;
                 let types = person.types.clone();
@@ -428,6 +428,7 @@ fn ContactSummary(contact: Contact) -> impl IntoView {
         <dl class="mt-4 grid gap-x-6 sm:grid-cols-2">
             {row("Full name", format!("{} {}", contact.first_name, contact.last_name).trim().to_string())}
             {row("Preferred name", contact.preferred_name.clone())}
+            {row("Credentials", contact.credentials.clone())}
             <div class="border-b border-slate-800 py-2 last:border-b-0">
                 <dt class="text-xs font-medium text-slate-500">"Organization"</dt>
                 <dd class="mt-1 text-sm text-slate-200">
@@ -452,6 +453,7 @@ fn ContactSummary(contact: Contact) -> impl IntoView {
                 .then(|| row("Personal email", contact.personal_email.clone()))}
             {row("Phone", contact.phone.clone())}
             {row("Mobile", contact.mobile.clone())}
+            {row("Secondary email", contact.secondary_email.clone())}
             {row("Address", contact.address.clone())}
             {row("Source", contact.source.clone())}
             {(!account.is_empty()).then(|| row("Sign-in account", account))}

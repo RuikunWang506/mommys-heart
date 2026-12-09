@@ -32,7 +32,9 @@ coded_enum!(ContactType {
     ServiceProvider => ("service_provider", "Service provider"),
     Attorney => ("attorney", "Attorney"),
     CourtProfessional => ("court_professional", "Court professional"),
-    GovernmentAgency => ("government_agency", "Government agency"),
+    // The slug stays `government_agency` so stored contacts and imported files
+    // keep matching; only the label people read changed.
+    GovernmentAgency => ("government_agency", "Government and Public Affairs"),
     EmergencyContact => ("emergency_contact", "Emergency contact"),
     BoardMember => ("board_member", "Board member"),
     Vendor => ("vendor", "Vendor"),
@@ -66,6 +68,13 @@ pub struct Contact {
     pub mobile: String,
     pub address: String,
     pub job_title: String,
+    /// Degrees and licenses shown after the name, such as "LMSW" or "MD, JD".
+    #[serde(default)]
+    pub credentials: String,
+    /// A second address, usually personal beside a work one. Shown and searched,
+    /// never sent to or matched on.
+    #[serde(default)]
+    pub secondary_email: String,
     pub organization_id: String,
     pub organization_name: String,
     pub types: Vec<ContactType>,
@@ -116,6 +125,47 @@ impl Contact {
     pub fn has_account(&self) -> bool {
         self.account_linked || !self.user_id.is_empty()
     }
+
+    /// The display name followed by the person's credentials, "Jane Doe, LMSW".
+    pub fn display_name_with_credentials(&self) -> String {
+        with_credentials(&self.display_name(), &self.credentials)
+    }
+}
+
+/// A person's name followed by their credentials, as they are written after a
+/// name: "Jane Doe, LMSW". Without a name there is nothing to qualify, so the
+/// credentials are left off rather than shown on their own.
+pub fn with_credentials(name: &str, credentials: &str) -> String {
+    let name = name.trim();
+    let credentials = credentials.trim();
+    if name.is_empty() || credentials.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}, {credentials}")
+    }
+}
+
+/// Tidy a credentials entry. A leading comma is dropped, since people often type
+/// ", LMSW" the way it reads after a name, and the display adds its own.
+pub fn clean_credentials(value: &str) -> Result<String, String> {
+    let value = value.trim().trim_start_matches(',').trim();
+    clean_text(value, "credentials", MAX_NAME)
+}
+
+/// Check a secondary email: optional, but a real address when given, and not
+/// the main email again.
+pub fn clean_secondary_email(value: &str, primary_email: &str) -> Result<String, String> {
+    let value = clean_text(value, "secondary email", MAX_SHORT_TEXT)?;
+    if value.is_empty() {
+        return Ok(value);
+    }
+    if !value.contains('@') {
+        return Err("Enter a valid secondary email address.".into());
+    }
+    if value.eq_ignore_ascii_case(primary_email.trim()) {
+        return Err("The secondary email is the same as the main email.".into());
+    }
+    Ok(value)
 }
 
 /// Normalize one contact's broad CRM classifications and enforce the shared
@@ -146,6 +196,10 @@ pub struct ContactInput {
     pub mobile: String,
     pub address: String,
     pub job_title: String,
+    #[serde(default)]
+    pub credentials: String,
+    #[serde(default)]
+    pub secondary_email: String,
     /// Empty means "not filed under an organization".
     pub organization_id: String,
     pub types: Vec<ContactType>,
@@ -170,6 +224,8 @@ impl ContactInput {
             mobile: clean_text(&self.mobile, "mobile", MAX_SHORT_TEXT)?,
             address: clean_text(&self.address, "address", MAX_SHORT_TEXT)?,
             job_title: clean_text(&self.job_title, "job title", MAX_NAME)?,
+            credentials: clean_credentials(&self.credentials)?,
+            secondary_email: clean_secondary_email(&self.secondary_email, &self.email)?,
             organization_id: self.organization_id.trim().to_string(),
             types,
             source: clean_text(&self.source, "source", MAX_SHORT_TEXT)?,

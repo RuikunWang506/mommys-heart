@@ -23,6 +23,7 @@ pub mod client_agreements;
 pub mod clients;
 pub mod contact_directory;
 pub mod contact_mail;
+pub mod contact_merge;
 pub mod contact_properties;
 pub mod contact_rules;
 pub mod contacts;

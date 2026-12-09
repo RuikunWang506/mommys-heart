@@ -94,6 +94,7 @@ fn contact_keyword_sql(include_account_projection: bool) -> String {
           OR c.preferred_name ILIKE $2 {account_clause}
           OR {display_name} ILIKE $2
           OR c.job_title ILIKE $2 OR o.name ILIKE $2
+          OR c.credentials ILIKE $2 OR c.secondary_email ILIKE $2
           OR c.email ILIKE $2 OR c.phone ILIKE $2
           OR c.mobile ILIKE $2 OR c.address ILIKE $2 OR c.website ILIKE $2
           {property_match})"

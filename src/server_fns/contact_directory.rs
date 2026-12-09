@@ -40,9 +40,15 @@ impl ContactCategory {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ContactInput {
     pub full_name: String,
+    /// Degrees and licenses shown after the name, such as "LMSW".
+    #[serde(default)]
+    pub credentials: String,
     pub title: String,
     pub organization: String,
     pub email: String,
+    /// A second address shown beside the main one; mail still goes to `email`.
+    #[serde(default)]
+    pub secondary_email: String,
     pub phone: String,
     pub address: String,
     pub website: String,
@@ -54,9 +60,13 @@ pub struct ContactInput {
 pub struct Contact {
     pub id: String,
     pub full_name: String,
+    #[serde(default)]
+    pub credentials: String,
     pub title: String,
     pub organization: String,
     pub email: String,
+    #[serde(default)]
+    pub secondary_email: String,
     pub phone: String,
     pub address: String,
     pub website: String,
@@ -69,6 +79,13 @@ pub struct Contact {
     /// show why it matched. Empty when nothing is filtered.
     #[serde(default)]
     pub filtered_properties: Vec<(String, String)>,
+}
+
+impl Contact {
+    /// The name followed by the person's credentials, "Jane Doe, LMSW".
+    pub fn name_with_credentials(&self) -> String {
+        crate::server_fns::contacts::with_credentials(&self.full_name, &self.credentials)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +206,11 @@ fn validate_input(mut input: ContactInput) -> Result<ContactInput, ServerFnError
     input.phone = input.phone.trim().to_string();
     input.address = input.address.trim().to_string();
     input.website = input.website.trim().to_string();
+    input.credentials =
+        crate::server_fns::contacts::clean_credentials(&input.credentials).map_err(ServerFnError::new)?;
+    input.secondary_email =
+        crate::server_fns::contacts::clean_secondary_email(&input.secondary_email, &input.email)
+            .map_err(ServerFnError::new)?;
     input.types = validate_contact_types(&input.types).map_err(ServerFnError::new)?;
     input.category_ids = input
         .category_ids
