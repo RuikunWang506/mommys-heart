@@ -61,7 +61,7 @@ pub struct Starter<'a> {
 
 pub async fn start_generation(case_id: &str, starter: Starter<'_>) -> Result<(), String> {
     let cfg = AzureConfig::from_env();
-    if !cfg.is_configured() {
+    if !super::available(&cfg) {
         return Err(AI_NOT_CONFIGURED.into());
     }
     let ids = ai_case::start(NewGeneration {
@@ -90,7 +90,7 @@ pub async fn start_generation(case_id: &str, starter: Starter<'_>) -> Result<(),
 }
 
 pub fn start_auto_refresh_sweep() {
-    if !AzureConfig::from_env().is_configured() {
+    if !super::available(&AzureConfig::from_env()) {
         return;
     }
     tokio::spawn(async {

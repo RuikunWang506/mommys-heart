@@ -79,7 +79,7 @@ coded_enum!(EligibilityStatus {
     Unknown => ("unknown", "Still unknown"),
 });
 
-pub const AI_NOT_CONFIGURED: &str = "AI isn't configured on this server.";
+pub const AI_NOT_CONFIGURED: &str = "AI case summaries aren't turned on for this server.";
 pub const NOTHING_NEW: &str = "Nothing new since the last summary.";
 pub const CASE_DAILY_LIMIT: i32 = 6;
 pub const USER_DAILY_LIMIT: i32 = 20;
@@ -446,7 +446,7 @@ pub async fn ai_overview(case_id: String) -> Result<CaseAiOverview, ServerFnErro
             .map(crate::server::db::local_stamp)
             .unwrap_or_default(),
         newer_info,
-        ai_configured: AzureConfig::from_env().is_configured(),
+        ai_configured: crate::server::ai_case::available(&AzureConfig::from_env()),
         can_edit,
     })
 }
