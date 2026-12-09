@@ -95,6 +95,8 @@ pub fn ContactForm(
     let mobile = RwSignal::new(seed.mobile.clone());
     let address = RwSignal::new(seed.address.clone());
     let job_title = RwSignal::new(seed.job_title.clone());
+    let credentials = RwSignal::new(seed.credentials.clone());
+    let secondary_email = RwSignal::new(seed.secondary_email.clone());
     let organization_id = RwSignal::new(if seed.organization_id.is_empty() {
         initial_organization_id
     } else {
@@ -143,6 +145,8 @@ pub fn ContactForm(
             mobile: mobile.get_untracked(),
             address: address.get_untracked(),
             job_title: job_title.get_untracked(),
+            credentials: credentials.get_untracked(),
+            secondary_email: secondary_email.get_untracked(),
             organization_id: organization_id.get_untracked(),
             types: types.get_untracked(),
             source: source.get_untracked(),
@@ -195,10 +199,12 @@ pub fn ContactForm(
                 <IdentityField label="Account first name" signal=first_name locked=account_owned_identity />
                 <IdentityField label="Account last name" signal=last_name locked=account_owned_identity />
                 {text_field("Preferred name", preferred_name, "")}
-                {text_field("Job title", job_title, "")}
+                {text_field("Credentials", credentials, "MD, JD, LMSW\u{2026} shown after the name")}
                 <IdentityField label="Sign-in email" signal=email locked=account_owned_identity />
+                {text_field("Secondary email", secondary_email, "A second address, such as a personal one")}
                 <IdentityField label="Account phone" signal=phone locked=account_owned_identity />
                 {text_field("Mobile", mobile, "")}
+                {text_field("Job title", job_title, "")}
                 {text_field("Source", source, "How we met them")}
             </div>
 
@@ -269,7 +275,7 @@ pub fn ContactForm(
             <IdentityField label="Account address" signal=address locked=account_owned_identity />
             <Show when=move || account_owned_identity>
                 <p class="text-xs text-slate-500">
-                    "Account identity fields are read-only here. Change them on the linked profile; preferred name, mobile, job title, and CRM fields remain editable."
+                    "Account identity fields are read-only here. Change them on the linked profile; preferred name, credentials, secondary email, mobile, job title, and CRM fields remain editable."
                 </p>
             </Show>
 
