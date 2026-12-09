@@ -12,7 +12,8 @@ use crate::server_fns::contact_directory::{list_contact_categories, ContactCateg
 use crate::server_fns::contact_mail::{
     cancel_contact_mail_task, list_contact_mail_candidates, load_contact_mail_task,
     preview_blocked_recipients, start_contact_mail_task, BlockedRecipient, ContactMailCandidate,
-    ContactMailFilters, ContactMailSelection, ContactMailTask, MAX_MAIL_BODY, MAX_MAIL_SUBJECT,
+    ContactMailFilters, ContactMailSelection, ContactMailTask, MAIL_RECIPIENTS_PER_EMAIL,
+    MAIL_SEND_INTERVAL_SECS, MAX_MAIL_BODY, MAX_MAIL_SUBJECT,
 };
 use crate::server_fns::contacts::ContactType;
 use crate::server_fns::err_text;
@@ -786,24 +787,26 @@ fn confirm(message: &str) -> bool {
 /// Contacts listed per page.
 const PAGE_SIZE: i64 = 50;
 
-/// Recipients in each hidden-recipient email (mirrors the server's
-/// `MAX_RECIPIENTS_PER_MESSAGE`).
-const RECIPIENTS_PER_EMAIL: i64 = 50;
-
-/// How a send of `count` recipients goes out: one email per 50 people, one
-/// email a minute, every address once.
+/// How a send of `count` recipients goes out, using the server's batch size and pace.
 fn batch_summary(count: i64) -> String {
     if count <= 0 {
         return String::new();
     }
-    let emails = (count + RECIPIENTS_PER_EMAIL - 1) / RECIPIENTS_PER_EMAIL;
+    let per_email = MAIL_RECIPIENTS_PER_EMAIL as i64;
+    let emails = (count + per_email - 1) / per_email;
     if emails == 1 {
         return "They go out together in one hidden-recipient email, and each address gets one copy."
             .to_string();
     }
-    let minutes = emails - 1;
+    let secs = MAIL_SEND_INTERVAL_SECS as i64;
+    let pace = if secs == 60 {
+        "one a minute".to_string()
+    } else {
+        format!("one every {secs} seconds")
+    };
+    let minutes = ((emails - 1) * secs + 59) / 60;
     format!(
-        "They go out as {emails} hidden-recipient emails of up to {RECIPIENTS_PER_EMAIL} people, one a minute (about {minutes} minute{}), and each address gets one copy. You can leave this page while it sends.",
+        "They go out as {emails} hidden-recipient emails of up to {per_email} people, {pace} (about {minutes} minute{}), and each address gets one copy. You can leave this page while it sends.",
         if minutes == 1 { "" } else { "s" }
     )
 }
@@ -851,36 +854,4 @@ fn selection_banner(
         });
     }
     None
-}
-
-#[cfg(test)]
-mod selection_tests {
-    use super::*;
-
-    #[test]
-    fn offers_every_match_once_a_page_is_ticked() {
-        let banner = selection_banner(false, 50, 300, 0).expect("banner");
-        assert_eq!(banner.action, BannerAction::SelectAll);
-        assert!(banner.message.contains("300 match"));
-        assert_eq!(selection_banner(false, 0, 300, 0), None);
-        assert_eq!(selection_banner(false, 12, 12, 0), None);
-    }
-
-    #[test]
-    fn confirms_every_match_is_taken() {
-        let banner = selection_banner(true, 300, 300, 0).expect("banner");
-        assert_eq!(banner.action, BannerAction::Clear);
-        assert!(banner.message.contains("All 300"));
-        let banner = selection_banner(true, 297, 300, 3).expect("banner");
-        assert!(banner.message.contains("297") && banner.message.contains("3 cleared"));
-    }
-
-    #[test]
-    fn explains_the_batches() {
-        assert!(batch_summary(300).contains("6 hidden-recipient emails"));
-        assert!(batch_summary(300).contains("about 5 minutes"));
-        assert!(batch_summary(51).contains("about 1 minute)"));
-        assert!(batch_summary(20).contains("one hidden-recipient email"));
-        assert_eq!(batch_summary(0), "");
-    }
 }

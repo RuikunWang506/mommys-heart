@@ -9,6 +9,10 @@ use crate::server_fns::property_filters::PropertyFilter;
 
 pub const MAX_MAIL_SUBJECT: usize = 200;
 pub const MAX_MAIL_BODY: usize = 20_000;
+/// Recipients per hidden-recipient email (ACS Email's per-message cap).
+pub const MAIL_RECIPIENTS_PER_EMAIL: usize = 50;
+/// Seconds between batches of a contact-mail task.
+pub const MAIL_SEND_INTERVAL_SECS: u64 = 60;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ContactMailFilters {

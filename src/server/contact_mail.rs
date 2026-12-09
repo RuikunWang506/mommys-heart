@@ -12,10 +12,10 @@ use crate::server::email::{
     send_contact_batch, EmailBatchOutcome, EmailBatchRecipient, MAX_RECIPIENTS_PER_MESSAGE,
 };
 use crate::server_fns::contact_mail::{
-    ContactMailSelection, ContactMailTask, ContactMailTaskStatus,
+    ContactMailSelection, ContactMailTask, ContactMailTaskStatus, MAIL_SEND_INTERVAL_SECS,
 };
 
-const MAIL_SEND_INTERVAL: Duration = Duration::from_secs(60);
+const MAIL_SEND_INTERVAL: Duration = Duration::from_secs(MAIL_SEND_INTERVAL_SECS);
 const FINAL_WRITE_RETRY_DELAY: Duration = Duration::from_secs(5);
 const BLOCKED_ERROR: &str = "Blocked: contact is marked do not contact.";
 

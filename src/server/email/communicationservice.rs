@@ -40,7 +40,8 @@ static EMAILS_WAITING_QUEUE: OnceLock<Mutex<VecDeque<u64>>> = OnceLock::new();
 static EMAIL_QUEUE_CHANGED: OnceLock<Notify> = OnceLock::new();
 
 /// ACS Email's maximum total recipients in one message.
-pub const MAX_RECIPIENTS_PER_MESSAGE: usize = 50;
+pub const MAX_RECIPIENTS_PER_MESSAGE: usize =
+    crate::server_fns::contact_mail::MAIL_RECIPIENTS_PER_EMAIL;
 
 /// Outcome of a single send attempt: `Retryable` failures (network errors, HTTP
 /// 429/5xx) are worth another try; `Permanent` ones (bad request, auth, a bad
