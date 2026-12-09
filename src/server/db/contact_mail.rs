@@ -118,10 +118,11 @@ impl MailTaskRecord {
 /// property chips arrive as one `jsonb` bind — so both the counting and the
 /// sending path share it and cannot disagree about who matches.
 fn candidate_cte() -> String {
-    // A typed word also matches a property value, and the property chips narrow
-    // the same set.
+    // A typed word also matches a property value or a category name, and the
+    // property chips narrow the same set.
     let property_search_sql =
         property_filters::keyword_match_sql(PropertySubject::Contact, "c.id", 2);
+    let category_search_sql = property_filters::category_keyword_match_sql("c.id", 2);
     let property_filter_sql = property_filters::predicate_sql(PropertySubject::Contact, "c.id", 6);
     format!(
         "WITH eligible AS (
@@ -140,7 +141,8 @@ fn candidate_cte() -> String {
                    OR {EFFECTIVE_NAME} ILIKE $2 ESCAPE '\\'
                    OR {EFFECTIVE_EMAIL} ILIKE $2 ESCAPE '\\'
                    OR o.name ILIKE $2 ESCAPE '\\'
-                   {property_search_sql})
+                   {property_search_sql}
+                   {category_search_sql})
               AND (cardinality($3::text[]) = 0 OR c.id IN (
                     SELECT a.contact_id FROM contact_category_assignments a
                     WHERE a.category_id = ANY($3::text[])

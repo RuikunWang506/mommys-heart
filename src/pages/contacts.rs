@@ -6,7 +6,9 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use leptos_router::NavigateOptions;
 
-use crate::components::category_picker::{CategoryPicker, RuleGroupSelector};
+use crate::components::category_picker::{
+    matches_category_query, CategoryPicker, CategoryQueryInput, RuleGroupSelector,
+};
 use crate::components::contact_form::ContactTypeSelector;
 use crate::components::guard::require_information_management_access;
 use crate::components::layout::Layout;
@@ -21,7 +23,7 @@ use crate::server_fns::contact_directory::{
 use crate::server_fns::contact_rules::{contact_rule_guidance, RuleGuidance};
 use crate::server_fns::contacts::{ContactType, MAX_TYPES};
 use crate::server_fns::err_text;
-use crate::server_fns::organizations::{list_organizations, OrganizationFilters};
+use crate::server_fns::organizations::list_organization_options;
 use crate::server_fns::property_filters::{
     self, PropertyFacetScope, PropertyFilter, PropertySubject,
 };
@@ -893,17 +895,8 @@ fn ContactsDirectory() -> impl IntoView {
     Effect::new(move |_| {
         reload.track();
         spawn_local(async move {
-            let filters = OrganizationFilters {
-                include_archived: true,
-                ..Default::default()
-            };
-            if let Ok(page) = list_organizations(filters, 0, 200).await {
-                organizations.set(
-                    page.items
-                        .into_iter()
-                        .map(|item| (item.id, item.name))
-                        .collect(),
-                );
+            if let Ok(options) = list_organization_options().await {
+                organizations.set(options);
             }
         });
     });
@@ -1019,9 +1012,24 @@ fn ContactsDirectory() -> impl IntoView {
         },
     );
 
+    let category_query = RwSignal::new(String::new());
     let filter_options = move || {
-        categories
+        let query = category_query.get();
+        // Read without tracking, so ticking a box does not rebuild the list. A
+        // ticked category stays in view while the list is narrowed.
+        let chosen = filters.get_untracked();
+        let shown: Vec<_> = categories
             .get()
+            .into_iter()
+            .filter(|category| {
+                chosen.contains(&category.id) || matches_category_query(&category.label(), &query)
+            })
+            .collect();
+        if shown.is_empty() {
+            return view! { <p class="px-2 py-1 text-xs text-slate-500">"No categories match."</p> }
+                .into_any();
+        }
+        shown
             .into_iter()
             .map(|category| {
                 let id = category.id.clone();
@@ -1043,6 +1051,7 @@ fn ContactsDirectory() -> impl IntoView {
                 }
             })
             .collect_view()
+            .into_any()
     };
 
     let contact_rows = move || {
@@ -1194,7 +1203,7 @@ fn ContactsDirectory() -> impl IntoView {
                 <aside class="space-y-4">
                     <input
                         class=INPUT
-                        placeholder="Search name, organization, email, location…"
+                        placeholder="Search name, organization, email, location, category…"
                         prop:value=move || query.get()
                         on:input=move |event| {
                             let value = event_target_value(&event);
@@ -1271,7 +1280,10 @@ fn ContactsDirectory() -> impl IntoView {
                                 "Clear"
                             </button>
                         </div>
-                        <div class="max-h-72 overflow-y-auto p-2">{filter_options}</div>
+                        <div class="px-2 pt-2">
+                            <CategoryQueryInput query=category_query />
+                        </div>
+                        <div class="max-h-72 overflow-y-auto px-2 pb-2">{filter_options}</div>
                     </div>
                     <p class="text-xs text-slate-500">
                         "Organizations have their own directory under "

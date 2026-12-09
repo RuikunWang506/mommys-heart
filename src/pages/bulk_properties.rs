@@ -20,7 +20,7 @@ use crate::server_fns::bulk_properties::{
 };
 use crate::server_fns::contacts::ContactType;
 use crate::server_fns::err_text;
-use crate::server_fns::organizations::{list_organizations, OrganizationFilters, OrganizationKind};
+use crate::server_fns::organizations::{list_organization_options, OrganizationKind};
 use crate::server_fns::property_filters::{PropertyFacetScope, PropertyFilter, PropertySubject};
 use crate::state::AppState;
 
@@ -149,17 +149,8 @@ fn BulkPropertiesWorkspace() -> impl IntoView {
     // Organizations only ever fill the people-side organization picker.
     Effect::new(move |_| {
         spawn_local(async move {
-            if let Ok(page) = list_organizations(
-                OrganizationFilters {
-                    include_archived: true,
-                    ..Default::default()
-                },
-                0,
-                200,
-            )
-            .await
-            {
-                organizations.set(page.items.into_iter().map(|o| (o.id, o.name)).collect());
+            if let Ok(options) = list_organization_options().await {
+                organizations.set(options);
             }
         });
     });
