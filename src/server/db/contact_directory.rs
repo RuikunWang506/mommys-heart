@@ -39,6 +39,7 @@ const DIRECTORY_COLUMNS: &str = "c.id,
          o.name,
          ''
      ) AS full_name,
+     c.credentials, c.secondary_email,
      c.job_title AS title,
      coalesce(o.name, '') AS organization,
      CASE WHEN u.id IS NULL THEN c.email ELSE u.email END AS email,
@@ -53,6 +54,7 @@ const SAFE_DIRECTORY_COLUMNS: &str = "c.id,
          nullif(btrim(coalesce(nullif(c.preferred_name, ''), c.first_name) || ' ' || c.last_name), ''),
          o.name, ''
      ) AS full_name,
+     c.credentials, c.secondary_email,
      c.job_title AS title, coalesce(o.name, '') AS organization,
      c.email, c.phone, c.address, c.website, c.types, c.archived,
      (u.id IS NOT NULL) AS has_account, c.updated_at,
@@ -101,6 +103,8 @@ impl From<CategoryRow> for ContactCategory {
 struct ContactRow {
     id: String,
     full_name: String,
+    credentials: String,
+    secondary_email: String,
     title: String,
     organization: String,
     email: String,
@@ -133,6 +137,8 @@ fn fold_contacts(rows: Vec<ContactRow>) -> Vec<Contact> {
             contacts.push(Contact {
                 id: row.id.clone(),
                 full_name: row.full_name,
+                credentials: row.credentials,
+                secondary_email: row.secondary_email,
                 title: row.title,
                 organization: row.organization,
                 email: row.email,
@@ -344,6 +350,7 @@ pub async fn search_page(
              OR c.preferred_name ILIKE $2 {account_search_sql}
              OR {display_name_sql} ILIKE $2
              OR c.job_title ILIKE $2 OR o.name ILIKE $2
+             OR c.credentials ILIKE $2 OR c.secondary_email ILIKE $2
              OR c.email ILIKE $2 OR c.phone ILIKE $2
              OR c.mobile ILIKE $2 OR c.address ILIKE $2 OR c.website ILIKE $2
              {property_search_sql}
@@ -579,6 +586,8 @@ pub async fn save(
         phone: input.phone.clone(),
         address: input.address.clone(),
         job_title: input.title.clone(),
+        credentials: input.credentials.clone(),
+        secondary_email: input.secondary_email.clone(),
         types: input.types.clone(),
         ..Default::default()
     }
@@ -606,6 +615,8 @@ pub async fn save(
                 phone: input.phone.clone(),
                 address: input.address.clone(),
                 job_title: input.title.clone(),
+                credentials: input.credentials.clone(),
+                secondary_email: input.secondary_email.clone(),
                 organization_id,
                 preferred_name: existing.preferred_name,
                 mobile: existing.mobile,
@@ -628,6 +639,8 @@ pub async fn save(
                 phone: input.phone.clone(),
                 address: input.address.clone(),
                 job_title: input.title.clone(),
+                credentials: input.credentials.clone(),
+                secondary_email: input.secondary_email.clone(),
                 organization_id,
                 types: input.types.clone(),
                 source: DIRECTORY_SOURCE.to_string(),
