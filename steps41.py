@@ -19,7 +19,7 @@ def setup():
         ('cc-tv', 'Testvend', NULL, 900), ('cc-td', 'Testdonor', NULL, 901),
         ('cc-tv-cat', 'Caterers', 'cc-tv', 0),
         ('cc-tv-fbw', 'Fashion, Beauty, and Wellness', 'cc-tv', 1),
-        ('cc-tv-flo', 'Florists', 'cc-tv', 2) ON CONFLICT DO NOTHING""")
+        ('cc-tv-flo', 'Florists', 'cc-tv', 2), ('cc-tv-bak', 'Testbakers', 'cc-tv', 3) ON CONFLICT DO NOTHING""")
 section("setup", setup)
 
 def write_csv(path, header, rows):
@@ -71,6 +71,19 @@ def categories():
         WHERE c.id NOT LIKE 'cc-tv%' AND c.id <> 'cc-td'
           AND (c.created_at > now() - interval '1 hour') ORDER BY 1""")
 
+ROWS_B = [
+    ["Jo", "One", "jo.one@example.org", "Testnew / Testbakers", ""],
+    ["Kit", "Two", "kit.two@example.org", "Testbakers", ""],
+    ["Lou", "Three", "lou.three@example.org", "Testbakers / Italian", ""],
+    ["Max", "Four", "max.four@example.org", "Testbakers", ""],
+    ["Ned", "Five", "ned.five@example.org", "Testflor", ""],
+    ["Oli", "Six", "oli.six@example.org", "Testvend / Testflor", ""],
+    ["Pia", "Seven", "pia.seven@example.org", "Testvend / Testflor2", ""],
+    ["Quin", "Eight", "quin.eight@example.org", "Testflor2", ""],
+    ["Rex", "Nine", "rex.nine@example.org", "Testdonor, Testvend", "Testbakers"],
+]
+write_csv("/tmp/cat41b.csv", ["First name", "Last name", "Email", "Categories", "Subcategories"], ROWS_B)
+
 def filed():
     return sql("""SELECT ct.first_name || ': ' || string_agg(coalesce(p.name || ' / ', '') || c.name, ', ' ORDER BY coalesce(p.name || ' / ', '') || c.name)
         FROM contacts ct JOIN contact_category_assignments a ON a.contact_id = ct.id
@@ -118,8 +131,22 @@ def refused_start():
     page2.close()
 section("refused_start", refused_start)
 
+def second_file():
+    admin(); load(page, "/tmp/cat41b.csv"); tick_add_categories(page); check_plan(page)
+    sec = page.locator("section", has=page.get_by_role("heading", name="5. Check and import"))
+    log("PLAN B: " + sec.inner_text().replace("\n", " | ")[:3000])
+    sec.scroll_into_view_if_needed(); shot(page, "plan41b", full=False)
+    page.get_by_role("button", name="Import", exact=True).click()
+    page.wait_for_timeout(8000); settle(page)
+    log("filed B: " + sql("""SELECT ct.first_name || ': ' || string_agg(coalesce(p.name || ' / ', '') || c.name, ', ' ORDER BY 1)
+        FROM contacts ct JOIN contact_category_assignments a ON a.contact_id = ct.id
+        JOIN contact_categories c ON c.id = a.category_id LEFT JOIN contact_categories p ON p.id = c.parent_id
+        WHERE ct.first_name IN ('Jo','Kit','Lou','Max','Ned','Oli','Pia','Quin','Rex') GROUP BY ct.first_name ORDER BY 1"""))
+    log("audit B: " + sql("SELECT new_value FROM audit_log WHERE entity_type = 'contact_category' AND new_value LIKE '%cat41b%' ORDER BY seq"))
+section("second_file", second_file)
+
 def group_alias():
     admin(); load(page, "/tmp/group41.csv")
     sec = page.locator("section", has=page.get_by_role("heading", name="3. Review what each column sets"))
-    log("MAPPING group file: " + sec.inner_text().replace("\n", " | ")[:1200])
+    log("MAPPING group file: " + sec.inner_text().replace("\n", " | ")[-1500:])
 section("group_alias", group_alias)
