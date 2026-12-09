@@ -36,6 +36,21 @@ run)
   rm -rf $OUTD/shots; mkdir -p $OUTD/shots
   python3 $UC/runner.py $UC/$steps $OUTD/shots $db 2>&1 | tee $OUTD/run.txt | tail -15
   ;;
+serve)
+  db=$1; shift
+  pkill -f "target/debug/mommys-heart" ; pkill -f "cargo-leptos"; sleep 1
+  cd $REPO
+  export DATABASE_URL=postgres://postgres:postgres@localhost:5432/$db
+  export RUSTFLAGS='--cfg erase_components'
+  env "$@" nohup cargo leptos serve > /tmp/serve.log 2>&1 &
+  for i in $(seq 1 120); do curl -s -o /dev/null http://127.0.0.1:3000/login && break; sleep 2; done
+  curl -s -o /dev/null -w "login page HTTP %{http_code}\n" http://127.0.0.1:3000/login
+  ;;
+mock)
+  pkill -f mock_azure.py; sleep 0.5
+  nohup python3 $UC/mock_azure.py > $OUTD/mock.log 2>&1 &
+  sleep 1; echo mock started
+  ;;
 unittest)
   cd $REPO && RUSTFLAGS='--cfg erase_components' cargo test --no-default-features --features ssr --lib ${1:-category_picker} 2>&1 | tail -25 | tee $OUTD/unittest.txt
   ;;
