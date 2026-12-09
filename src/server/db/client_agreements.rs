@@ -108,9 +108,14 @@ pub struct ClientAgreementRecord {
     pub guardian_relationship: String,
     pub guardian_signature: String,
     pub guardian_email: String,
-    /// `YYYY-MM-DD HH:MM`, local time.
+    /// `YYYY-MM-DD HH:MM ET`, in Mommy's Heart's time zone (see
+    /// [`ORGANIZATION_TIME_ZONE`]), whatever the database session's zone is.
     pub signed_at: String,
 }
+
+/// The time zone signing times are shown in. Mommy's Heart works in New York,
+/// and the database session's own zone is UTC in some environments.
+pub const ORGANIZATION_TIME_ZONE: &str = "America/New_York";
 
 /// The Service Agreement signed for `case_id`, if the client signed one online.
 pub async fn for_case(case_id: &str) -> Result<Option<ClientAgreementRecord>, sqlx::Error> {
@@ -121,13 +126,14 @@ pub async fn for_case(case_id: &str) -> Result<Option<ClientAgreementRecord>, sq
                 a.phone, a.emergency_name, a.emergency_relationship, a.emergency_phone,
                 a.services_requested, a.electronic_consent, a.minor_name, a.guardian_name,
                 a.guardian_relationship, a.guardian_signature, a.guardian_email,
-                to_char(a.signed_at AT TIME ZONE current_setting('TIMEZONE'), 'YYYY-MM-DD HH24:MI') AS signed_at
+                to_char(a.signed_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') || ' ET' AS signed_at
          FROM client_agreements a JOIN users u ON u.id = a.user_id
          WHERE a.case_id = $1
          ORDER BY a.signed_at DESC
          LIMIT 1",
     )
     .bind(case_id)
+    .bind(ORGANIZATION_TIME_ZONE)
     .fetch_optional(crate::server::db::pool())
     .await
 }

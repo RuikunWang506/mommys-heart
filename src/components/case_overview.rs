@@ -438,11 +438,14 @@ pub fn CaseOverview(
         if !show_people {
             return ().into_any();
         }
+        // Only the general intake's own answers, read the way the rest of the
+        // intake code reads them, so a shared or custom field that happens to be
+        // called "Phone" is never taken for the client's phone.
         let answers = properties.with(|props| {
-            props
-                .iter()
-                .map(|p| (p.key.clone(), p.value.clone()))
-                .collect::<std::collections::BTreeMap<_, _>>()
+            crate::helpers::case_questionnaires::answers_for(
+                props,
+                &crate::helpers::case_questionnaires::GENERAL_QUESTIONNAIRE,
+            )
         });
         let linked = contacts.get();
         let person = |c: &CaseContact| PersonOnFile {
@@ -561,7 +564,7 @@ pub fn CaseOverview(
                                 <dd class="text-slate-200">
                                     "Signed online " {s.signed_at} {(!s.signature_name.is_empty()).then(|| format!(" by {}", s.signature_name))}
                                 </dd>
-                                {show_case_info.then(|| view! {
+                                {s.can_download.then(|| view! {
                                     <dd class="mt-1">
                                         <a href=pdf_href.clone() class=LINK download="service-agreement.pdf">"Download the signed agreement (PDF)"</a>
                                     </dd>
