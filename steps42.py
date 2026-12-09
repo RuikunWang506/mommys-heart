@@ -51,12 +51,14 @@ def submit(label):
             edit = page.get_by_role("button", name=re.compile("^(Edit|Open|Continue)", re.I)).first
             if edit.count(): edit.click(); page.wait_for_timeout(1000)
             btn = page.get_by_role("button", name="Submit questionnaire").first
+        page.evaluate("document.querySelectorAll('form').forEach(f => f.noValidate = true)")
         btn.click(); page.wait_for_timeout(3500); settle(page)
         body = page.locator("body").inner_text()
-        if attempt == 0:
+        if attempt == 0 and label == "first":
             log(f"[{label}] buttons: " + str([b.inner_text()[:30] for b in page.get_by_role("button").all()][:40]))
             log(f"[{label}] body: " + body.replace("\n", " | ")[:2500])
             shot(page, label + "_after_click", full=False)
+        if attempt > 0 and attempt % 10 == 0: log(f"[{label}] attempt {attempt}, answers so far {len(answers)}")
         m = re.search(r'Please answer "([^"]+)"', body) or re.search(r'Choose a valid answer for "([^"]+)"', body) or re.search(r'"([^"]+)" needs', body)
         if not m:
             done = sql(f"SELECT count(*) FROM case_properties WHERE case_id='{CASE}' AND section=$s${GEN}$s$ AND key LIKE '%omplet%'")
