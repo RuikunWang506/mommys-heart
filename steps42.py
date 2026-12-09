@@ -48,7 +48,8 @@ def find_endpoint():
     seen = []
     page.on("request", lambda r: seen.append(r.url) if "/api/" in r.url else None)
     page.goto(BASE + f"/cases/{CASE}/intake"); settle(page); page.wait_for_timeout(2500)
-    page.get_by_label(re.compile("^Middle name")).first.fill("Q")
+    field = page.locator("form input[type=text]").first
+    field.fill("Sam"); field.press("Tab")
     page.wait_for_timeout(4000)
     for u in seen:
         m = re.search(r"/api/save_questionnaire_draft(\d+)", u)
