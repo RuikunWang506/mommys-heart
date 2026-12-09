@@ -18,7 +18,7 @@ def default_for(meta):
     if k == "Email": return "filler@example.org"
     if k == "Phone": return "(555) 010-0000"
     if k == "Date": return "1990-01-01"
-    if k in ("Number", "Currency"): return "1"
+    if k in ("Number", "Currency"): return "0"
     if k == "MultiSelect": return "None" if "None" in o else o[0]
     for pick in ("No", "Declined", "None"):
         if pick in o: return pick
