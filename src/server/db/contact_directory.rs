@@ -190,6 +190,18 @@ pub async fn list_categories() -> Result<Vec<ContactCategory>, sqlx::Error> {
 /// Append a category at the end of its level, so a new row does not displace
 /// the order the organization arranged.
 pub async fn create_category(name: &str, parent_id: Option<&str>) -> Result<String, sqlx::Error> {
+    let mut tx = pool().begin().await?;
+    let id = create_category_in(&mut tx, name, parent_id).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`create_category`] inside a caller's transaction.
+pub async fn create_category_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    name: &str,
+    parent_id: Option<&str>,
+) -> Result<String, sqlx::Error> {
     let id = ids::opaque("cc");
     sqlx::query(
         "INSERT INTO contact_categories (id, name, parent_id, ord)
@@ -202,7 +214,7 @@ pub async fn create_category(name: &str, parent_id: Option<&str>) -> Result<Stri
     .bind(&id)
     .bind(name)
     .bind(parent_id)
-    .execute(pool())
+    .execute(&mut **tx)
     .await?;
     Ok(id)
 }

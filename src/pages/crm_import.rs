@@ -517,7 +517,7 @@ fn CrmImportWorkspace() -> impl IntoView {
                                     })}
                                     {(!ambiguous_categories.is_empty()).then(|| view! {
                                         <CategoryList
-                                            title="In more than one category, so skipped. Write them as \"Category / Subcategory\"."
+                                            title="Unclear which category these are, so skipped. Write them as \"Category / Subcategory\" and separate several with \";\". Add a new name that has a comma in Categories and rules first."
                                             names=ambiguous_categories
                                             tone="bg-amber-500/15 text-amber-300"
                                         />

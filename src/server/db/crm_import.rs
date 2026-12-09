@@ -454,9 +454,17 @@ fn parse_kind(value: &str) -> OrganizationKind {
 struct CategoryRef {
     parent: Option<String>,
     name: String,
+    /// The file does not say which category this is (a subcategory on a row
+    /// naming several categories, or an unmatched value that may be a list), so
+    /// it is only ever matched, never added.
+    unclear: bool,
 }
 
 impl CategoryRef {
+    fn new(parent: Option<String>, name: String) -> Self {
+        Self { parent, name, unclear: false }
+    }
+
     fn label(&self) -> String {
         match &self.parent {
             Some(parent) => format!("{parent} / {}", self.name),
@@ -465,9 +473,9 @@ impl CategoryRef {
     }
 }
 
-/// Matching ignores case, spacing and "&" versus "and".
+/// Matching ignores case, spacing, commas and "&" versus "and".
 fn category_key(value: &str) -> String {
-    normalize_property_part(&value.replace('&', " and "))
+    normalize_property_part(&value.replace('&', " and ").replace(',', " "))
 }
 
 fn tidy(value: &str) -> String {
@@ -487,16 +495,13 @@ fn category_parts(value: &str) -> impl Iterator<Item = &str> {
 fn parse_category(value: &str) -> CategoryRef {
     if let Some((parent, name)) = value.split_once('>').or_else(|| value.split_once('/')) {
         if !parent.trim().is_empty() && !name.trim().is_empty() {
-            return CategoryRef {
-                parent: Some(tidy(parent)),
-                name: tidy(name),
-            };
+            return CategoryRef::new(Some(tidy(parent)), tidy(name));
         }
     }
-    CategoryRef {
-        parent: None,
-        name: tidy(value.trim_matches(|c: char| c == '>' || c == '/' || c.is_whitespace())),
-    }
+    CategoryRef::new(
+        None,
+        tidy(value.trim_matches(|c: char| c == '>' || c == '/' || c.is_whitespace())),
+    )
 }
 
 /// Every category one row names, across the Categories and Subcategories columns.
@@ -505,18 +510,25 @@ fn category_refs(mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
         category_parts(mapping.core_value(row, CoreField::Categories))
             .map(parse_category)
             .collect();
-    // A bare subcategory belongs under the row's category when there is exactly one.
-    let plain: Vec<String> = refs
-        .iter()
-        .filter(|item| item.parent.is_none())
-        .map(|item| item.name.clone())
-        .collect();
-    let parent = (plain.len() == 1).then(|| plain[0].clone());
+    // A bare subcategory goes under the row's category when it names exactly one,
+    // counting the parent of a "Parent / Child" value.
+    let mut roots: Vec<&str> = Vec::new();
+    for item in &refs {
+        let root = item.parent.as_deref().unwrap_or(&item.name);
+        if !root.is_empty() && !roots.iter().any(|seen| category_key(seen) == category_key(root)) {
+            roots.push(root);
+        }
+    }
+    let parent = match roots.as_slice() {
+        [root] => Some(root.to_string()),
+        _ => None,
+    };
     for part in category_parts(mapping.core_value(row, CoreField::Subcategories)) {
         let child = parse_category(part);
         refs.push(match child.parent {
             Some(_) => child,
             None => CategoryRef {
+                unclear: parent.is_none(),
                 parent: parent.clone(),
                 name: child.name,
             },
@@ -530,7 +542,7 @@ fn category_refs(mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
 enum CategoryMatch {
     Found(String),
     Missing,
-    /// A bare name used by subcategories of more than one category.
+    /// The file does not say which category is meant.
     Ambiguous,
 }
 
@@ -540,6 +552,8 @@ pub struct CategoryIndex {
     roots: HashMap<String, String>,
     children: HashMap<(String, String), String>,
     by_child_name: HashMap<String, Vec<String>>,
+    /// Added by this import; unclear values never match them, as in the dry run.
+    created: HashSet<String>,
 }
 
 impl CategoryIndex {
@@ -569,7 +583,23 @@ impl CategoryIndex {
         }
     }
 
+    /// Match a value as written. An unclear value the CRM lacks counts as ambiguous.
     fn resolve(&self, item: &CategoryRef) -> CategoryMatch {
+        match self.lookup(item) {
+            CategoryMatch::Missing if item.unclear => CategoryMatch::Ambiguous,
+            CategoryMatch::Found(id) if item.unclear && self.created.contains(&id) => {
+                CategoryMatch::Ambiguous
+            }
+            other => other,
+        }
+    }
+
+    /// Whether a value matches a category that was there before this import.
+    fn existed(&self, item: &CategoryRef) -> bool {
+        matches!(self.lookup(item), CategoryMatch::Found(id) if !self.created.contains(&id))
+    }
+
+    fn lookup(&self, item: &CategoryRef) -> CategoryMatch {
         let name = category_key(&item.name);
         match &item.parent {
             Some(parent) => self
@@ -578,39 +608,61 @@ impl CategoryIndex {
                 .and_then(|root| self.children.get(&(root.clone(), name)))
                 .map_or(CategoryMatch::Missing, |id| CategoryMatch::Found(id.clone())),
             None => {
-                if let Some(id) = self.roots.get(&name) {
+                // Categories from before the import win, so rows match as in the dry run.
+                let before = |id: &&String| !self.created.contains(*id);
+                if let Some(id) = self.roots.get(&name).filter(before) {
                     return CategoryMatch::Found(id.clone());
                 }
-                match self.by_child_name.get(&name).map(Vec::as_slice) {
-                    Some([id]) => CategoryMatch::Found(id.clone()),
-                    Some(_) => CategoryMatch::Ambiguous,
-                    None => CategoryMatch::Missing,
+                let children: Vec<&String> = self
+                    .by_child_name
+                    .get(&name)
+                    .map(|ids| ids.iter().filter(before).collect())
+                    .unwrap_or_default();
+                match children.as_slice() {
+                    [id] => CategoryMatch::Found((*id).clone()),
+                    [_, _, ..] => CategoryMatch::Ambiguous,
+                    [] => self
+                        .roots
+                        .get(&name)
+                        .map_or(CategoryMatch::Missing, |id| CategoryMatch::Found(id.clone())),
                 }
             }
         }
     }
 
-    /// The categories one row names. A value the CRM lacks that has commas
-    /// ("Caterers, Florists") is read as a list, since names such as "Printing,
-    /// Invitations, and Signage" contain commas themselves.
+    /// The categories one row names. An unmatched value with commas ("Caterers,
+    /// Florists") is read as a list only when every item exists; otherwise it is
+    /// unclear, since names such as "Printing, Invitations, and Signage" have commas.
     fn refs(&self, mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
         let mut refs = Vec::new();
-        for item in category_refs(mapping, row) {
-            if item.name.contains(',') && matches!(self.resolve(&item), CategoryMatch::Missing) {
-                refs.extend(
-                    item.name
-                        .split(',')
-                        .map(tidy)
-                        .filter(|name| !name.is_empty())
-                        .map(|name| CategoryRef {
-                            parent: item.parent.clone(),
-                            name,
-                        }),
-                );
+        for mut item in category_refs(mapping, row) {
+            // A parent with commas that the CRM lacks is probably a list, so which one is unclear.
+            if item.parent.as_deref().is_some_and(|parent| {
+                parent.contains(',') && !self.roots.contains_key(&category_key(parent))
+            }) {
+                item.parent = None;
+                item.unclear = true;
+            }
+            if !item.name.contains(',') || !matches!(self.lookup(&item), CategoryMatch::Missing) {
+                refs.push(item);
+                continue;
+            }
+            let pieces: Vec<CategoryRef> = item
+                .name
+                .split(',')
+                .map(tidy)
+                .filter(|name| !name.is_empty())
+                .map(|name| CategoryRef { name, ..item.clone() })
+                .collect();
+            if pieces.len() > 1 && pieces.iter().all(|piece| self.existed(piece)) {
+                refs.extend(pieces);
             } else {
+                item.unclear = true;
                 refs.push(item);
             }
         }
+        let mut seen = HashSet::new();
+        refs.retain(|item| seen.insert(category_key(&item.label())));
         refs
     }
 
@@ -663,16 +715,21 @@ fn tally_categories(
     (matched, missing, ambiguous)
 }
 
-/// Add the categories the file names that the CRM lacks, as a whole before any
-/// row is written. Names the category editor would refuse are left out.
+/// Add the categories the file names that the CRM lacks, in the transaction that
+/// accepts the import, with an audit entry each. Names the editor would refuse are left out.
 async fn create_missing_categories(
+    tx: &mut Transaction<'_, Postgres>,
     index: &mut CategoryIndex,
     mapping: &Mapping,
     rows: &[Vec<String>],
+    file_name: &str,
+    actor_user_id: &str,
+    actor: &str,
 ) -> Result<(), sqlx::Error> {
-    use crate::server::db::contact_directory::create_category;
+    use crate::server::db::contact_directory::create_category_in;
     use crate::server_fns::contact_directory::validate_category_name;
 
+    let note = format!("added by importing {file_name}");
     for row in rows {
         for item in index.refs(mapping, row) {
             if !matches!(index.resolve(&item), CategoryMatch::Missing) {
@@ -681,27 +738,46 @@ async fn create_missing_categories(
             let Ok(name) = validate_category_name(&item.name) else {
                 continue;
             };
-            match &item.parent {
-                None => {
-                    let id = create_category(&name, None).await?;
-                    index.insert(id, &name, None);
-                }
-                Some(parent) => {
-                    let root = match index.roots.get(&category_key(parent)) {
-                        Some(root) => root.clone(),
-                        None => {
-                            let Ok(parent) = validate_category_name(parent) else {
-                                continue;
-                            };
-                            let id = create_category(&parent, None).await?;
-                            index.insert(id.clone(), &parent, None);
-                            id
-                        }
-                    };
-                    let id = create_category(&name, Some(&root)).await?;
-                    index.insert(id, &name, Some(root));
-                }
-            }
+            let root = match &item.parent {
+                None => None,
+                Some(parent) => match index.roots.get(&category_key(parent)) {
+                    Some(root) => Some(root.clone()),
+                    None => {
+                        let Ok(parent) = validate_category_name(parent) else {
+                            continue;
+                        };
+                        let id = create_category_in(tx, &parent, None).await?;
+                        audit::record_in_transaction_by(
+                            tx,
+                            audit::Entity::ContactCategory,
+                            &id,
+                            actor_user_id,
+                            actor,
+                            "created",
+                            "",
+                            &format!("{parent} ({note})"),
+                        )
+                        .await?;
+                        index.insert(id.clone(), &parent, None);
+                        index.created.insert(id.clone());
+                        Some(id)
+                    }
+                },
+            };
+            let id = create_category_in(tx, &name, root.as_deref()).await?;
+            audit::record_in_transaction_by(
+                tx,
+                audit::Entity::ContactCategory,
+                &id,
+                actor_user_id,
+                actor,
+                "created",
+                "",
+                &format!("{} ({note})", item.label()),
+            )
+            .await?;
+            index.created.insert(id.clone());
+            index.insert(id, &name, root);
         }
     }
     Ok(())
@@ -1121,9 +1197,6 @@ pub async fn start_task(
     let mut categories = CategoryIndex::default();
     if subject == PropertySubject::Contact && mapping.has_categories() {
         categories = CategoryIndex::load().await?;
-        if policy.create_missing_categories {
-            create_missing_categories(&mut categories, &mapping, &upload.rows).await?;
-        }
     }
 
     let id = ids::opaque("imptask");
@@ -1158,6 +1231,21 @@ pub async fn start_task(
     .bind(&positions)
     .execute(&mut *tx)
     .await?;
+    if subject == PropertySubject::Contact
+        && policy.create_missing_categories
+        && mapping.has_categories()
+    {
+        create_missing_categories(
+            &mut tx,
+            &mut categories,
+            &mapping,
+            &upload.rows,
+            &upload.file_name,
+            creator_id,
+            creator_name,
+        )
+        .await?;
+    }
     tx.commit().await?;
 
     // The staged grid has been copied into the task; nothing needs it again.

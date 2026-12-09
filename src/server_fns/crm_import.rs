@@ -277,8 +277,6 @@ impl CoreField {
                 "categories",
                 "contact category",
                 "contact categories",
-                "group",
-                "groups",
             ],
             Self::Subcategories => &[
                 "subcategory",
@@ -287,8 +285,6 @@ impl CoreField {
                 "sub categories",
                 "sub-category",
                 "sub-categories",
-                "subgroup",
-                "subgroups",
             ],
             Self::Source => &["source", "lead source", "how they found us"],
             Self::Description => &["description", "notes", "note", "comments"],
@@ -572,8 +568,8 @@ pub struct ImportPlan {
     /// unless the policy creates them.
     #[serde(default)]
     pub unmatched_categories: Vec<String>,
-    /// Category values that name a subcategory found under more than one
-    /// category, so the file must say which. Always skipped.
+    /// Category values the file does not place clearly (a subcategory with no
+    /// single parent, or a value that may be a list). Matched only, never added.
     #[serde(default)]
     pub ambiguous_categories: Vec<String>,
     pub needs_review: i64,
@@ -1049,7 +1045,7 @@ pub fn describe_target(
             "Files people under existing categories. Write \"Vendor / Caterers\", \"Vendor > Caterers\" or one name; separate several with \";\".".to_string()
         }
         ColumnTarget::Core { field } if *field == CoreField::Subcategories => {
-            "Files people under subcategories of the row's Categories value, e.g. Categories \"Vendor\" and Subcategories \"Caterers\".".to_string()
+            "Files people under subcategories of the row's Categories value, e.g. Categories \"Vendor\" and Subcategories \"Caterers\". When the row names more than one category, write \"Vendor / Caterers\".".to_string()
         }
         ColumnTarget::Core { field } => {
             if field.is_match_key(subject) {
