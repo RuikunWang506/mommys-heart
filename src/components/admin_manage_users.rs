@@ -381,7 +381,7 @@ pub fn ManageUsers(
                         id="admin-user-search"
                         type="search"
                         class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40"
-                        placeholder="Name, email, user ID, or volunteer role"
+                        placeholder="Name, email, user ID, volunteer role, skills, or specialty"
                         prop:value=move || query.get()
                         on:input=move |event| {
                             let value = event_target_value(&event);

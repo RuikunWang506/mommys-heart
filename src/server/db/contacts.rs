@@ -23,6 +23,8 @@ struct ContactRow {
     mobile: String,
     address: String,
     job_title: String,
+    credentials: String,
+    secondary_email: String,
     organization_id: Option<String>,
     organization_name: Option<String>,
     types: Vec<String>,
@@ -51,6 +53,8 @@ impl From<ContactRow> for Contact {
             mobile: row.mobile,
             address: row.address,
             job_title: row.job_title,
+            credentials: row.credentials,
+            secondary_email: row.secondary_email,
             organization_id: row.organization_id.unwrap_or_default(),
             organization_name: row.organization_name.unwrap_or_default(),
             organization_archived: row.organization_archived.unwrap_or(false),
@@ -120,7 +124,7 @@ const SELECT_COLUMNS: &str = "c.id,
      CASE WHEN u.id IS NULL THEN c.phone ELSE u.phone END AS phone,
      c.mobile,
      CASE WHEN u.id IS NULL THEN c.address ELSE u.home_address END AS address,
-     c.job_title, c.organization_id,
+     c.job_title, c.credentials, c.secondary_email, c.organization_id,
      o.name AS organization_name, c.types, o.archived AS organization_archived,
      c.source, c.description, c.do_not_contact, c.archived,
      (c.user_id IS NOT NULL) AS account_linked, c.user_id,
@@ -131,7 +135,8 @@ const SELECT_COLUMNS: &str = "c.id,
 
 /// CRM-owned values only: account linkage and private account projections are withheld.
 const SAFE_SELECT_COLUMNS: &str = "c.id, c.first_name, c.last_name, c.preferred_name,
-     c.email, c.phone, c.mobile, c.address, c.job_title, c.organization_id,
+     c.email, c.phone, c.mobile, c.address, c.job_title,
+     c.credentials, c.secondary_email, c.organization_id,
      o.name AS organization_name, c.types, o.archived AS organization_archived,
      c.source, c.description, c.do_not_contact, c.archived,
      (c.user_id IS NOT NULL) AS account_linked,
@@ -198,6 +203,8 @@ pub async fn page(
                         OR c.last_name ILIKE '%' || $4 || '%'
                         OR c.preferred_name ILIKE '%' || $4 || '%'
                         OR c.email ILIKE '%' || $4 || '%'
+                        OR c.secondary_email ILIKE '%' || $4 || '%'
+                        OR c.credentials ILIKE '%' || $4 || '%'
                         OR c.phone ILIKE '%' || $4 || '%'
                         OR c.mobile ILIKE '%' || $4 || '%'
                         OR o.name ILIKE '%' || $4 || '%')";
@@ -287,6 +294,7 @@ pub async fn search_active(
                 OR c.preferred_name ILIKE $1
                 OR {PERSON_NAME_SQL} ILIKE $1
                 OR c.email ILIKE $1
+                OR c.secondary_email ILIKE $1
                 OR c.phone ILIKE $1
                 OR c.mobile ILIKE $1
                 OR o.name ILIKE $1)
@@ -345,8 +353,9 @@ async fn insert_in(
         "INSERT INTO contacts
              (id, first_name, last_name, preferred_name, email, phone, mobile,
               address, job_title, organization_id, user_id, types, source,
-              description, do_not_contact)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+              description, do_not_contact, credentials, secondary_email)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                 $16, $17)",
     )
     .bind(id)
     .bind(&input.first_name)
@@ -363,6 +372,8 @@ async fn insert_in(
     .bind(&input.source)
     .bind(&input.description)
     .bind(input.do_not_contact)
+    .bind(&input.credentials)
+    .bind(&input.secondary_email)
     .execute(&mut **tx)
     .await?;
     contact_properties::add_defaults_for_new_contact(tx, id).await?;
@@ -510,6 +521,7 @@ pub async fn ensure_volunteer_in(
             )
             .await?;
         }
+        sync_volunteer_profile_in(tx, user_id, "", actor).await?;
         return Ok(Some(id));
     }
 
@@ -547,7 +559,243 @@ pub async fn ensure_volunteer_in(
         actor,
     )
     .await?;
+    sync_volunteer_profile_in(tx, user_id, "", actor).await?;
     Ok(Some(id))
+}
+
+/// The contact property a volunteer's role is copied into.
+pub const VOLUNTEER_ROLE_KEY: &str = "Volunteer role";
+/// The contact property a volunteer's "Skills and area of focus" is copied into.
+pub const VOLUNTEER_SKILLS_KEY: &str = "Skills and area of focus";
+/// The property section both copies are filed under on the contact.
+pub const VOLUNTEER_PROFILE_SECTION: &str = "Volunteer";
+
+/// Copy an approved volunteer's role, skills and specialties from their
+/// volunteer record onto their linked contact, so the Contacts directory can be
+/// searched, filtered and emailed by what volunteers do.
+///
+/// Each specialty files the contact under the matching "Volunteer Specialties"
+/// subcategory (see [`set_specialty_categories_in`]). Role and skills both go
+/// in properties ("Volunteer role" and "Skills and area of focus"),
+/// added when missing and updated when they differ. The role also fills the
+/// contact's title, but only when the title is blank or still shows the
+/// volunteer's previous role (`previous_role`), so a title someone set by hand
+/// is kept. Does nothing for an account with no approved volunteer record or no
+/// linked contact, and writes nothing (and no audit row) when the contact
+/// already matches.
+pub async fn sync_volunteer_profile_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    previous_role: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let profile = sqlx::query_as::<_, (String, String, Vec<String>)>(
+        "SELECT volunteer_role, skills_focus, specialties FROM volunteers
+         WHERE user_id = $1 AND status = 'approved'",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((role, skills, specialties)) = profile else {
+        return Ok(());
+    };
+    let contact = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, job_title FROM contacts WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((contact_id, title)) = contact else {
+        return Ok(());
+    };
+
+    let role = role.trim();
+    let title_is_ours = title.trim().is_empty() || title.trim() == previous_role.trim();
+    if !role.is_empty() && title_is_ours && title != role {
+        sqlx::query("UPDATE contacts SET job_title = $2, updated_at = now() WHERE id = $1")
+            .bind(&contact_id)
+            .bind(role)
+            .execute(&mut **tx)
+            .await?;
+        audit::record_in_transaction(
+            tx,
+            audit::Entity::Contact,
+            &contact_id,
+            actor,
+            "title",
+            &title,
+            role,
+        )
+        .await?;
+    }
+
+    set_profile_property_in(tx, &contact_id, VOLUNTEER_ROLE_KEY, role, actor).await?;
+    set_profile_property_in(tx, &contact_id, VOLUNTEER_SKILLS_KEY, &skills, actor).await?;
+    set_specialty_categories_in(tx, &contact_id, &specialties, actor).await
+}
+
+/// File a volunteer's contact under the "Volunteer Specialties" subcategory for
+/// each specialty they ticked, plus the parent (the same parent-and-child pairing
+/// the contact editor saves), and take it out of the ones they no longer tick.
+///
+/// Only the specialty categories are touched; every other category on the
+/// contact stays. A volunteer with no specialties ticked yet (anyone who signed
+/// up before the list existed) is left alone, so categories staff assigned by
+/// hand are not cleared. A specialty category the organization has deleted is
+/// skipped.
+async fn set_specialty_categories_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    specialties: &[String],
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    use crate::helpers::volunteer_details::{
+        specialty_category_id, SPECIALTIES_CATEGORY_ID, VOLUNTEER_SPECIALTIES,
+    };
+
+    if specialties.is_empty() {
+        return Ok(());
+    }
+    let managed: Vec<String> = VOLUNTEER_SPECIALTIES
+        .iter()
+        .map(|specialty| specialty_category_id(specialty))
+        .chain(std::iter::once(SPECIALTIES_CATEGORY_ID.to_string()))
+        .collect();
+    let mut wanted: Vec<String> = specialties
+        .iter()
+        .map(|specialty| specialty_category_id(specialty))
+        .collect();
+    wanted.push(SPECIALTIES_CATEGORY_ID.to_string());
+
+    let wanted: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM contact_categories WHERE id = ANY($1::text[]) ORDER BY id",
+    )
+    .bind(&wanted)
+    .fetch_all(&mut **tx)
+    .await?;
+    let current: Vec<String> = sqlx::query_scalar(
+        "SELECT category_id FROM contact_category_assignments
+         WHERE contact_id = $1 AND category_id = ANY($2::text[])
+         ORDER BY category_id",
+    )
+    .bind(contact_id)
+    .bind(&managed)
+    .fetch_all(&mut **tx)
+    .await?;
+    if current == wanted {
+        return Ok(());
+    }
+
+    sqlx::query(
+        "DELETE FROM contact_category_assignments
+         WHERE contact_id = $1 AND category_id = ANY($2::text[])",
+    )
+    .bind(contact_id)
+    .bind(&managed)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO contact_category_assignments (contact_id, category_id)
+         SELECT $1, unnest($2::text[])
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(contact_id)
+    .bind(&wanted)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE contacts SET updated_at = now() WHERE id = $1")
+        .bind(contact_id)
+        .execute(&mut **tx)
+        .await?;
+    audit::record_in_transaction(
+        tx,
+        audit::Entity::Contact,
+        contact_id,
+        actor,
+        "volunteer specialty categories",
+        &current.join(", "),
+        &wanted.join(", "),
+    )
+    .await
+}
+
+/// Add or update one copied volunteer-profile property on a contact, matched by
+/// name the way the contact form matches it. A blank value is skipped rather
+/// than clearing what is there.
+async fn set_profile_property_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    key: &str,
+    value: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    use crate::helpers::new_crm_fields::normalize_property_part;
+    use crate::server_fns::contact_properties::{MAX_PROPERTIES, MAX_VALUE_CHARS};
+
+    // Capped at what the contact form accepts, so the copy never makes the
+    // contact's own properties impossible to save. The full text stays on the
+    // volunteer profile.
+    let value: String = value.trim().chars().take(MAX_VALUE_CHARS).collect();
+    if value.is_empty() {
+        return Ok(());
+    }
+    let properties = sqlx::query_as::<_, (i32, String, String)>(
+        "SELECT ord, key, value FROM contact_properties
+         WHERE contact_id = $1 ORDER BY ord ASC",
+    )
+    .bind(contact_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let wanted = normalize_property_part(key);
+    let existing = properties
+        .iter()
+        .find(|(_, name, _)| normalize_property_part(name) == wanted);
+
+    let old_value = match existing {
+        Some((_, _, current)) if *current == value => return Ok(()),
+        Some((ord, _, current)) => {
+            sqlx::query(
+                "UPDATE contact_properties SET value = $3 WHERE contact_id = $1 AND ord = $2",
+            )
+            .bind(contact_id)
+            .bind(*ord)
+            .bind(&value)
+            .execute(&mut **tx)
+            .await?;
+            current.clone()
+        }
+        // A full list is left alone, the same limit the contact form enforces.
+        None if properties.len() >= MAX_PROPERTIES => return Ok(()),
+        None => {
+            let ord = properties.last().map(|(ord, _, _)| ord + 1).unwrap_or(0);
+            sqlx::query(
+                "INSERT INTO contact_properties (contact_id, ord, key, value, section)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(contact_id)
+            .bind(ord)
+            .bind(key)
+            .bind(&value)
+            .bind(VOLUNTEER_PROFILE_SECTION)
+            .execute(&mut **tx)
+            .await?;
+            String::new()
+        }
+    };
+    sqlx::query("UPDATE contacts SET updated_at = now() WHERE id = $1")
+        .bind(contact_id)
+        .execute(&mut **tx)
+        .await?;
+    audit::record_in_transaction(
+        tx,
+        audit::Entity::Contact,
+        contact_id,
+        actor,
+        key,
+        &old_value,
+        &value,
+    )
+    .await
 }
 
 pub async fn update(
@@ -583,7 +831,8 @@ pub async fn update(
              address = CASE WHEN user_id IS NULL THEN $8 ELSE address END,
              job_title = $9,
              organization_id = $10, types = $11, source = $12, description = $13,
-             do_not_contact = $14, updated_at = now()
+             do_not_contact = $14, credentials = $15, secondary_email = $16,
+             updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -600,6 +849,8 @@ pub async fn update(
     .bind(&input.source)
     .bind(&input.description)
     .bind(input.do_not_contact)
+    .bind(&input.credentials)
+    .bind(&input.secondary_email)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
