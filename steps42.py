@@ -42,38 +42,46 @@ def admin():
         if "/login" not in page.url: return
         page.wait_for_timeout(3000)
 
+SAVE_URL = [None]
+def find_endpoint():
+    # The draft autosave lives in the same server-fn module, so its URL gives the hash.
+    seen = []
+    page.on("request", lambda r: seen.append(r.url) if "/api/" in r.url else None)
+    page.goto(BASE + f"/cases/{CASE}/intake"); settle(page); page.wait_for_timeout(2500)
+    page.get_by_label(re.compile("^Middle name")).first.fill("Q")
+    page.wait_for_timeout(4000)
+    for u in seen:
+        m = re.search(r"/api/save_questionnaire_draft(\d+)", u)
+        if m:
+            SAVE_URL[0] = BASE + "/api/save_case_questionnaire" + m.group(1)
+    log("endpoint: " + str(SAVE_URL[0]) + " from " + str(sorted(set(u.split("?")[0] for u in seen))[:12]))
+
+def post(ans):
+    form = {"case_id": CASE, "questionnaire_slug": "general-intake"}
+    for k, v in ans.items():
+        form[f"answers[{k}]"] = v
+    r = page.request.post(SAVE_URL[0], form=form)
+    return r.status, r.text()
+
 def submit(label):
-    for attempt in range(80):
-        write_answers()
-        page.goto(BASE + f"/cases/{CASE}/intake"); settle(page); page.wait_for_timeout(2500)
-        btn = page.get_by_role("button", name="Submit questionnaire").first
-        if btn.count() == 0:
-            edit = page.get_by_role("button", name=re.compile("^(Edit|Open|Continue)", re.I)).first
-            if edit.count(): edit.click(); page.wait_for_timeout(1000)
-            btn = page.get_by_role("button", name="Submit questionnaire").first
-        page.evaluate("document.querySelectorAll('form').forEach(f => f.noValidate = true)")
-        btn.click(); page.wait_for_timeout(3500); settle(page)
-        body = page.locator("body").inner_text()
-        if attempt == 0 and label == "first":
-            log(f"[{label}] buttons: " + str([b.inner_text()[:30] for b in page.get_by_role("button").all()][:40]))
-            log(f"[{label}] body: " + body.replace("\n", " | ")[:2500])
-            shot(page, label + "_after_click", full=False)
-        if attempt > 0 and attempt % 10 == 0: log(f"[{label}] attempt {attempt}, answers so far {len(answers)}")
-        m = re.search(r'Please answer "([^"]+)"', body) or re.search(r'Choose a valid answer for "([^"]+)"', body) or re.search(r'"([^"]+)" needs', body)
-        if not m:
-            done = sql(f"SELECT count(*) FROM case_properties WHERE case_id='{CASE}' AND section=$s${GEN}$s$ AND key LIKE '%omplet%'")
-            log(f"[{label}] submitted after {attempt} fixes; completed marker rows: {done}")
+    if not SAVE_URL[0]: find_endpoint()
+    for attempt in range(120):
+        status, text = post(answers)
+        if status == 200:
+            log(f"[{label}] submitted after {attempt} fixes")
             return
-        lab = m.group(1)
-        meta = Q.get(lab)
+        m = re.search(r'Please answer \\?"([^"\\]+)\\?"', text) or re.search(r'Choose a valid answer for \\?"([^"\\]+)\\?"', text)
+        if not m:
+            log(f"[{label}] HTTP {status}: {text[:400]}"); return
+        lab = m.group(1); meta = Q.get(lab)
         if not meta:
-            log(f"[{label}] unknown label {lab!r}; body tail: " + body[-600:].replace("\n", " | ")); shot(page, "unknown_label"); return
+            log(f"[{label}] unknown label {lab!r}: {text[:300]}"); return
         key = meta["key"]
-        if key in answers and m.group(0).startswith("Choose"):
+        if key in answers and "Choose" in m.group(0):
             answers[key] = meta["opts"][-1]
         else:
             answers[key] = default_for(meta)
-    log(f"[{label}] gave up")
+    log(f"[{label}] gave up: {text[:300]}")
 
 def contact():
     return sql(f"""SELECT c.id || ' | ' || c.first_name || ' ' || c.last_name || ' | pref=' || c.preferred_name || ' | email=' || c.email || ' | phone=' || c.phone
