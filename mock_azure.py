@@ -9,8 +9,10 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         n[0] += 1
         with open(f"{OUT}/{n[0]:02d}.json", "w") as f: json.dump(body, f, indent=1)
+        if "messages" not in body:
+            self.send_response(404); self.end_headers(); return
         system = body["messages"][0]["content"]; user = body["messages"][1]["content"]
-        ids = re.findall(r"<<<RECORD (\w+)>>>", user)
+        ids = [i for i in re.findall(r"<<<RECORD (\w+)>>>", user) if i != "id"]
         docs = [i for i in ids if i.startswith("d")]; guide = [i for i in ids if i.startswith("g")]
         case = [i for i in ids if not i.startswith("g")]
         first = docs[0] if docs else case[0]
@@ -36,6 +38,14 @@ class H(BaseHTTPRequestHandler):
                  "priority": "medium", "priority_reason": "Routine.", "area": "other", "required_reviewer_role": "Case lead",
                  "deadline_note": "None recorded", "suggested_follow_up": "This week", "eligibility": [], "clarify": [],
                  "documents": [], "team_assignments": [{"role": "Case lead", "task": "Call."}]}]}
+            if guide:
+                # Cites the guide alone (mislabelled as a case record): the app must drop it.
+                content["actions"].append({"title": "Guide-only step that must be dropped", "client_need_quote": "",
+                    "need_source": case[0], "step": "File something.", "priority": "low", "priority_reason": "Test.",
+                    "why": [{"fact": "The guide says so.", "kind": "case_record", "sources": [guide[0]]}],
+                    "area": "legal", "required_reviewer_role": "Supervising attorney", "deadline_note": "None recorded",
+                    "suggested_follow_up": "This week", "eligibility": [], "clarify": [], "documents": [],
+                    "team_assignments": [{"role": "Case lead", "task": "x"}]})
         reply = {"model": "mock-model", "choices": [{"message": {"content": json.dumps(content)}, "finish_reason": "stop"}]}
         data = json.dumps(reply).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json")

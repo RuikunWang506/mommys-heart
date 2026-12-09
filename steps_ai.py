@@ -32,7 +32,7 @@ if True:
     def switch_off():
         admin()
         text = overview_text()
-        log("turned-off message shown: " + str("AI case summaries aren't turned on for this server." in text))
+        log("turned-off message shown: " + str("AI case summaries aren't turned on or connected on this server." in text))
         log("generate button shown: " + str(page.get_by_role("button", name="Generate summary").count()))
         shot(page, "ai_off", full=False)
     section("switch_off", switch_off)
@@ -65,7 +65,7 @@ def make_docx(path, paras):
 def setup():
     root = f"{STORE}/{FOLDER}"
     for sub in ["Supporting Documents/Court Orders", "Supporting Documents/Police Reports",
-                "Supporting Documents/Other", "Case Notes", "Intake/Zoom Video"]:
+                "Supporting Documents/Other", "Case Notes", "Intake/Zoom Video", "Legal Memo"]:
         os.makedirs(f"{root}/{sub}", exist_ok=True)
     make_docx(f"{root}/Supporting Documents/Court Orders/Temporary order.docx", [
         "SUPREME COURT OF THE STATE OF NEW YORK (fictional test order)",
@@ -74,6 +74,10 @@ def setup():
         "Respondent lives at 12 Example Street, Springfield.",
         "SSN 123-45-6789. Date of birth: 04/12/1990. Client ID 88812345.",
         "A hearing is set for 2027-01-15. There were 3 days in court last year.",
+        "The child (born 3/4/2019) lives with the client. DOB:01/15/1990.",
+        "Date of birth: January 5, 2015. Alt number 123 45 6789. Office (212) 555-1234.",
+        "Under Article 6 Family Court may hear the petition. On January 15, 2026 Family Court adjourned.",
+        "Fees rose 2019-2021 and the rate was 3.75 percent.",
     ])
     make_pdf(f"{root}/Supporting Documents/Police Reports/Incident report.pdf", [
         "Fictional incident report for testing.",
@@ -82,6 +86,7 @@ def setup():
     ])
     make_pdf(f"{root}/Supporting Documents/Other/Scanned letter.pdf", [])
     open(f"{root}/Case Notes/filed note.txt", "w").write("This filed note text must not be read as a document. SKIPME-NOTE")
+    open(f"{root}/Legal Memo/draft memo.txt", "w").write("An unapproved memo draft that must not be read as a document. SKIPME-MEMO")
     open(f"{root}/Intake/Zoom Video/call.mp4", "wb").write(b"\x00" * 100)
     sql(f"UPDATE cases SET drive_item_id = '{FOLDER}' WHERE id = '{CASE}'")
     for i, (k, v) in enumerate([("First name", "Testa"), ("Last name", "Clientname")]):
@@ -129,6 +134,8 @@ def guide():
     fill("Approved by", "Test Attorney"); fill("Approved on", "2026-12-02")
     page.get_by_role("button", name="Save", exact=True).click(); page.wait_for_timeout(2500)
     log("after re-approve: " + sql("SELECT situation || ' | approved=' || coalesce(approved_on::text, '-') FROM ai_guide_entries WHERE situation LIKE '%seeks custody%'"))
+    log("approval entered by: " + sql("SELECT approval_recorded_by FROM ai_guide_entries WHERE situation LIKE '%seeks custody%'"))
+    log("guide page shows entered by: " + str("entered by" in page.locator("main").inner_text()))
     log("audit: " + sql("SELECT new_value FROM audit_log WHERE entity_type='ai_guide_entry' ORDER BY seq"))
     shot(page, "guide_page", full=True)
 section("guide", guide)
@@ -147,6 +154,7 @@ def generate():
     log("plan sources: " + sql(f"SELECT ref || ' ' || kind || ' ' || label FROM ai_source_records WHERE plan_id = (SELECT id FROM ai_action_plans WHERE case_id='{CASE}' ORDER BY seq DESC LIMIT 1) AND kind IN ('document','guide') ORDER BY ref"))
     log("uses_legal_memos (needs document access): " + sql(f"SELECT uses_legal_memos FROM ai_case_summaries WHERE case_id='{CASE}' ORDER BY seq DESC LIMIT 1"))
     log("summary content: " + sql(f"SELECT content::text FROM ai_case_summaries WHERE case_id='{CASE}' ORDER BY seq DESC LIMIT 1")[:900])
+    log("guide-only step dropped: " + str("Guide-only" not in sql(f"SELECT string_agg(title, ',') FROM ai_plan_actions WHERE plan_id = (SELECT id FROM ai_action_plans WHERE case_id='{CASE}' ORDER BY seq DESC LIMIT 1)")))
     log("plan why: " + sql(f"SELECT title || ' :: ' || why::text FROM ai_plan_actions WHERE plan_id = (SELECT id FROM ai_action_plans WHERE case_id='{CASE}' ORDER BY seq DESC LIMIT 1) ORDER BY ord")[:1500])
 section("generate", generate)
 
@@ -154,7 +162,9 @@ def requests_sent():
     files = sorted(glob.glob("/tmp/uo/ai_requests/*.json"))
     log("requests: " + str([os.path.basename(f) for f in files]))
     for f in files:
-        body = json.load(open(f)); system = body["messages"][0]["content"]; user = body["messages"][1]["content"]
+        body = json.load(open(f))
+        if "messages" not in body: continue
+        system = body["messages"][0]["content"]; user = body["messages"][1]["content"]
         kind = "summary" if system.startswith("You write the AI Case Summary") else "plan"
         checks = {
             "has d records": "<<<RECORD d" in user,
@@ -168,12 +178,22 @@ def requests_sent():
             "email leaked": "testa.client@example.com" in user,
             "phone leaked": "212-555-0199" in user,
             "case notes folder read": "SKIPME-NOTE" in user,
+            "legal memo folder read": "SKIPME-MEMO" in user,
+            "born date leaked": "3/4/2019" in user,
+            "DOB: leaked": "01/15/1990" in user,
+            "written DOB leaked": "January 5, 2015" in user,
+            "spaced SSN leaked": "123 45 6789" in user,
+            "area-code phone leaked": "555-1234" in user or "(212)" in user,
+            "'Article 6 Family Court' kept": "Article 6 Family Court" in user,
+            "'January 15, 2026 Family Court' kept": "January 15, 2026 Family Court" in user,
+            "'2019-2021' kept": "2019-2021" in user,
+            "'3.75' kept": "3.75" in user,
             "unread note": "were not read" in user,
             "'3 days in court' kept": "3 days in court" in user,
         }
         log(f"{os.path.basename(f)} {kind}: " + json.dumps(checks))
         i = user.find("<<<RECORD d1>>>")
-        if i >= 0: log(f"  d1 as sent: " + user[i:i+700].replace("\n", " | "))
+        if i >= 0: log(f"  d1 as sent: " + user[i:i+1300].replace("\n", " | "))
         i = user.find("<<<RECORD d2>>>")
         if i >= 0: log(f"  d2 as sent: " + user[i:i+500].replace("\n", " | "))
         i = user.find("next-steps guide follows")
@@ -200,5 +220,8 @@ def restricted_view():
     text = overview_text()
     log("dana sees restricted message: " + str("legal memos or case documents you don't have access to" in text))
     log("dana sees summary text: " + str("stable custody arrangement" in text))
+    page.goto(BASE + "/ai-guide"); settle(page); page.wait_for_timeout(2500)
+    t = page.locator("main").inner_text()
+    log("dana can read guide: " + str("seeks custody" in t) + "; can add entries: " + str(page.get_by_role("button", name="+ New entry").count()))
     shot(page, "restricted", full=False)
 section("restricted_view", restricted_view)
