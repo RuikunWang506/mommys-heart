@@ -364,6 +364,12 @@ pub async fn count_for_contact(contact_id: &str) -> Result<i64, sqlx::Error> {
         .await
 }
 
+// Kinds of intake copy each withheld column clears.
+const EMAIL_COPIES: &[&str] = &["email"];
+const PHONE_COPIES: &[&str] = &["phone"];
+const RESIDENTIAL_COPIES: &[&str] = &["address"];
+const ANY_ADDRESS_COPIES: &[&str] = &["address", "safe_address"];
+
 /// How to reach the client, as the general intake records it, with every
 /// channel the client marked unsafe already left out.
 #[derive(Debug, Default)]
@@ -374,9 +380,11 @@ pub struct IntakeContact {
     pub email: String,
     pub phone: String,
     pub address: String,
-    /// Values the intake now withholds, as (column, value), so a copy made by an
-    /// earlier submission can be taken back out of the directory.
-    pub withheld: Vec<(&'static str, String)>,
+    /// How a copy of `address` is recorded: the residential or the safe mailing address.
+    pub address_kind: &'static str,
+    /// Columns the intake now withholds, with the intake's current value and the
+    /// kinds of earlier copy to take back out of the directory.
+    pub withheld: Vec<(&'static str, String, &'static [&'static str])>,
     pub email_unsafe: bool,
 }
 
@@ -409,15 +417,16 @@ impl IntakeContact {
 
         let mut withheld = Vec::new();
         if email_unsafe {
-            withheld.push(("email", value("Email")));
+            withheld.push(("email", value("Email"), EMAIL_COPIES));
         }
         if phone_unsafe {
-            withheld.push(("phone", value("Phone")));
+            withheld.push(("phone", value("Phone"), PHONE_COPIES));
         }
-        if confidential || is_unsafe("mail") {
-            withheld.push(("address", residential));
+        if is_unsafe("mail") {
+            withheld.push(("address", residential, ANY_ADDRESS_COPIES));
+        } else if confidential {
+            withheld.push(("address", residential, RESIDENTIAL_COPIES));
         }
-        withheld.retain(|(_, value)| !value.is_empty());
 
         Self {
             first_name: value("First name"),
@@ -426,6 +435,7 @@ impl IntakeContact {
             email: if email_unsafe { String::new() } else { value("Email") },
             phone: if phone_unsafe { String::new() } else { value("Phone") },
             address,
+            address_kind: if confidential { "safe_address" } else { "address" },
             withheld,
             email_unsafe,
         }
@@ -434,7 +444,8 @@ impl IntakeContact {
 
 /// Keep the case's client in the contact directory from a submitted general
 /// intake: create and link the contact if the case has none, otherwise fill
-/// its blank fields. A client who marked email unsafe is set to do not contact.
+/// its blank fields. A client who marked email unsafe is set to do not contact;
+/// that is never undone here, since only staff can judge email is safe again.
 pub async fn sync_client_from_intake(
     case_id: &str,
     intake: &IntakeContact,
@@ -479,6 +490,9 @@ pub async fn sync_client_from_intake(
                 return Ok(());
             };
             let contact_id = contacts::create_in(&mut tx, &input, actor).await?;
+            for column in ["email", "phone", "address"] {
+                remember_intake_copy(&mut tx, &contact_id, column, intake, None).await?;
+            }
             let has_primary: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM case_contacts WHERE case_id = $1 AND is_primary)",
             )
@@ -497,9 +511,13 @@ pub async fn sync_client_from_intake(
             .await?;
         }
         Some((contact_id, linked, archived)) => {
-            // A linked contact's details belong to the client's own account.
-            if !linked && !archived {
-                fill_blank_contact_fields(&mut tx, &contact_id, intake, actor).await?;
+            // A linked contact's details belong to the client's own account. An
+            // archived one is not filled, but still loses withheld values.
+            if !linked {
+                if !archived {
+                    fill_blank_contact_fields(&mut tx, &contact_id, intake, actor).await?;
+                }
+                remove_withheld_values(&mut tx, &contact_id, intake, actor).await?;
             }
             if intake.email_unsafe {
                 let flagged = sqlx::query(
@@ -528,8 +546,7 @@ pub async fn sync_client_from_intake(
     tx.commit().await
 }
 
-/// Fill the intake's details into blank fields only, and take out values the
-/// intake now withholds (an unsafe email or phone, a confidential address).
+/// Fill the intake's details into blank fields only.
 async fn fill_blank_contact_fields(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     contact_id: &str,
@@ -574,19 +591,72 @@ async fn fill_blank_contact_fields(
                 "filled from case intake",
             )
             .await?;
+            remember_intake_copy(tx, contact_id, column, intake, None).await?;
+        } else {
+            // A value already equal to the intake's answer counts as the intake's too.
+            remember_intake_copy(tx, contact_id, column, intake, Some(value.as_str())).await?;
         }
     }
+    Ok(())
+}
 
-    for (column, value) in &intake.withheld {
+/// Record a hash of a column's value as an intake copy, for [`remove_withheld_values`];
+/// with `equals`, only when the column holds that value.
+async fn remember_intake_copy(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    column: &str,
+    intake: &IntakeContact,
+    equals: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let kind = match column {
+        "email" | "phone" => column,
+        "address" => intake.address_kind,
+        _ => return Ok(()),
+    };
+    // The column name is one of the literals above; only values are bound.
+    sqlx::query(&format!(
+        "INSERT INTO contact_intake_copies (contact_id, field, value_hash)
+         SELECT id, $2, md5(lower(btrim({column}))) FROM contacts
+         WHERE id = $1 AND btrim({column}) <> ''
+           AND ($3::text IS NULL OR lower(btrim({column})) = lower(btrim($3)))
+         ON CONFLICT DO NOTHING"
+    ))
+    .bind(contact_id)
+    .bind(kind)
+    .bind(equals)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Take out values the intake now withholds (an unsafe email or phone, a
+/// confidential address): any value an intake ever copied in, or the current answer.
+async fn remove_withheld_values(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    intake: &IntakeContact,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    for (column, value, kinds) in &intake.withheld {
         // A confidential address gives way to the safe mailing address, if any.
         let replacement = if *column == "address" { intake.address.as_str() } else { "" };
         let removed = sqlx::query(&format!(
-            "UPDATE contacts SET {column} = $3, updated_at = now()
-             WHERE id = $1 AND lower(btrim({column})) = lower(btrim($2))"
+            "UPDATE contacts c SET {column} = $3, updated_at = now()
+             WHERE c.id = $1
+               AND btrim(c.{column}) <> ''
+               AND lower(btrim(c.{column})) <> lower(btrim($3))
+               AND (lower(btrim(c.{column})) = lower(btrim($2))
+                    OR EXISTS (
+                        SELECT 1 FROM contact_intake_copies k
+                        WHERE k.contact_id = c.id AND k.field = ANY($4)
+                          AND k.value_hash = md5(lower(btrim(c.{column})))
+                    ))"
         ))
         .bind(contact_id)
         .bind(value)
         .bind(replacement)
+        .bind(kinds.iter().map(|kind| kind.to_string()).collect::<Vec<_>>())
         .execute(&mut **tx)
         .await?
         .rows_affected();
@@ -601,6 +671,7 @@ async fn fill_blank_contact_fields(
                 "removed: the case intake marks it unsafe or confidential",
             )
             .await?;
+            remember_intake_copy(tx, contact_id, column, intake, None).await?;
         }
     }
     Ok(())

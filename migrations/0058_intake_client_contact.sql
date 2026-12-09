@@ -26,3 +26,12 @@ SELECT
     'true (intake: email is unsafe)',
     to_char(now(), 'YYYY-MM-DD HH24:MI')
 FROM flagged;
+
+-- Values the general intake copied into a client's contact, as hashes, so a value
+-- the intake later withholds can be found and removed even after it changed.
+CREATE TABLE contact_intake_copies (
+    contact_id TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    field TEXT NOT NULL,
+    value_hash TEXT NOT NULL,
+    PRIMARY KEY (contact_id, field, value_hash)
+);
