@@ -19,9 +19,12 @@ def create():
     page.get_by_label("Full name").first.fill("Testy Mobileperson")
     page.get_by_label("Work or main phone").first.fill("212-555-0101")
     page.get_by_label("Mobile phone").first.fill("917-555-0102")
+    page.get_by_role("button", name="Attorney", exact=True).click()
     shot(page, "new_contact_form", full=False)
     page.get_by_role("button", name="Create contact").click(); settle(page); page.wait_for_timeout(2500)
     log("after create url: " + page.url)
+    alert = page.get_by_role("alert")
+    if alert.count(): log("alert: " + alert.first.inner_text())
     log("db: " + sql("SELECT phone || ' | ' || mobile FROM contacts WHERE last_name='Mobileperson'"))
 section("create", create)
 

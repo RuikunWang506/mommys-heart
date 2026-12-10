@@ -21,9 +21,7 @@ def long_fields():
     sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {n+1}, 'Intake', 'Additional notes', $q${long_text}$q$)")
     sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {n+2}, 'Intake', 'Court 2', 'Family Court')")
     admin()
-    for tab in ["", "&tab=intake"]:
-        page.goto(BASE + f"/cases?case={CASE}{tab}"); settle(page); page.wait_for_timeout(2000)
-        if page.get_by_text("Additional notes", exact=True).count(): break
+    page.goto(BASE + f"/cases?case={CASE}&tab=intake"); settle(page); page.wait_for_timeout(2500)
     log("found on: " + page.url)
     for key in ["Additional notes", "Court 2"]:
         label = page.get_by_text(key, exact=True).first
@@ -35,6 +33,9 @@ def long_fields():
         log(f"{key}: {info}")
     page.get_by_text("Additional notes", exact=True).first.scroll_into_view_if_needed()
     shot(page, "long_value", full=False)
+    page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(600)
+    page.get_by_text("Additional notes", exact=True).first.scroll_into_view_if_needed()
+    shot(page, "long_value_phone", full=False)
 section("long_fields", long_fields)
 
 def back_link():
@@ -54,6 +55,7 @@ def back_link():
             l2.first.click(); settle(page); page.wait_for_timeout(2000)
             oname = sql(f"SELECT name FROM cases WHERE id='{other}'")
             log(f"unassigned case {other}: url {page.url}; name shown: {oname in page.locator('main').inner_text()}")
+            log("unassigned page text: " + page.locator("main").inner_text()[:300].replace("\n", " | "))
         else:
             log(f"unassigned case {other}: no back link (page: {page.locator('main').inner_text()[:200]})")
 section("back_link", back_link)
