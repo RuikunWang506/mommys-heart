@@ -50,6 +50,7 @@ impl ContactDraft {
                 email: contact.email.clone(),
                 secondary_email: contact.secondary_email.clone(),
                 phone: contact.phone.clone(),
+                mobile: contact.mobile.clone(),
                 address: contact.address.clone(),
                 website: contact.website.clone(),
                 types: contact.types.clone(),
@@ -230,8 +231,9 @@ fn DirectoryContactEditor(
                     />
                 </label>
                 <label>
-                    <span class=LABEL>"Phone number"</span>
+                    <span class=LABEL>"Work or main phone"</span>
                     <input
+                        type="tel"
                         class=INPUT
                         prop:value=move || draft.get().input.phone
                         on:input=move |event| {
@@ -239,7 +241,18 @@ fn DirectoryContactEditor(
                         }
                     />
                 </label>
-                <label class="sm:col-span-2">
+                <label>
+                    <span class=LABEL>"Mobile phone"</span>
+                    <input
+                        type="tel"
+                        class=INPUT
+                        prop:value=move || draft.get().input.mobile
+                        on:input=move |event| {
+                            draft.update(|draft| draft.input.mobile = event_target_value(&event))
+                        }
+                    />
+                </label>
+                <label>
                     <span class=LABEL>"Secondary email"</span>
                     <input
                         type="email"
