@@ -441,7 +441,7 @@ pub fn CaseNotesPanel(case_id: String, can_add: bool) -> impl IntoView {
                 <Show when=move || can_add>
                     <A href=new_href.clone() attr:class=format!("{BTN_PRIMARY} min-h-11 px-5")>
                         {icon(Icon::Plus, "h-4 w-4 flex-none")}
-                        "New structured note"
+                        "New case note"
                     </A>
                 </Show>
             </div>

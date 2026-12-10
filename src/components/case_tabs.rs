@@ -4,28 +4,27 @@ use leptos::prelude::*;
 pub enum CaseTab {
     Overview,
     Intake,
+    CaseNotes,
     Legal,
-    ClientCommunications,
     SocialServices,
     CareerBuilding,
-    CaseNotes,
     OtherDocuments,
-    Activity,
     Closing,
+    Activity,
 }
 
 impl CaseTab {
-    pub const ALL: [CaseTab; 10] = [
+    /// In the order the tab bar shows them.
+    pub const ALL: [CaseTab; 9] = [
         CaseTab::Overview,
         CaseTab::Intake,
+        CaseTab::CaseNotes,
         CaseTab::Legal,
-        CaseTab::ClientCommunications,
         CaseTab::SocialServices,
         CaseTab::CareerBuilding,
-        CaseTab::CaseNotes,
         CaseTab::OtherDocuments,
-        CaseTab::Activity,
         CaseTab::Closing,
+        CaseTab::Activity,
     ];
 
     pub fn label(self) -> &'static str {
@@ -33,11 +32,10 @@ impl CaseTab {
             CaseTab::Overview => "Overview",
             CaseTab::Intake => "Intake",
             CaseTab::Legal => "Legal",
-            CaseTab::ClientCommunications => "Client communications",
             CaseTab::SocialServices => "Social services",
             CaseTab::CareerBuilding => "Career building",
             CaseTab::CaseNotes => "Case notes",
-            CaseTab::OtherDocuments => "Other documents",
+            CaseTab::OtherDocuments => "Documents",
             CaseTab::Activity => "Activity / Change log",
             CaseTab::Closing => "Closing",
         }
@@ -52,6 +50,11 @@ impl CaseTab {
     }
 
     pub fn from_slug(slug: &str) -> Option<CaseTab> {
+        // The Client communications tab was folded into Documents, where its
+        // folder still is, so old links open Documents.
+        if slug == "client-communications" {
+            return Some(CaseTab::OtherDocuments);
+        }
         CaseTab::ALL.into_iter().find(|tab| tab.slug() == slug)
     }
 
@@ -60,7 +63,6 @@ impl CaseTab {
             CaseTab::Overview => "overview",
             CaseTab::Intake => "intake",
             CaseTab::Legal => "legal",
-            CaseTab::ClientCommunications => "client-communications",
             CaseTab::SocialServices => "social-services",
             CaseTab::CareerBuilding => "career-building",
             CaseTab::CaseNotes => "case-notes",
@@ -75,7 +77,6 @@ impl CaseTab {
         match self {
             CaseTab::Intake => Some("Intake"),
             CaseTab::Legal => Some("Supporting Documents/Court Orders"),
-            CaseTab::ClientCommunications => Some("Client Emails and Text Messages"),
             CaseTab::SocialServices => Some("Social Services"),
             CaseTab::CaseNotes => Some("Case Notes"),
             CaseTab::OtherDocuments => Some(""),
