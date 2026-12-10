@@ -75,5 +75,6 @@ def limited_viewer():
     log("dana tabs: " + " | ".join(n.replace("\n", " ").strip() for n in names))
     heads = page.locator("main h2:visible").all_inner_texts()
     log("dana overview headings: " + str(heads))
+    log("case-team sections in page (visible or hidden): " + str(page.locator("section#case-team").count()))
     shot(page, "limited_viewer_overview", full=True)
 section("limited_viewer", limited_viewer)
