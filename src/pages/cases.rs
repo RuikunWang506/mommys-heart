@@ -7,6 +7,7 @@ use crate::components::case_number::CaseNumber;
 use crate::components::case_overview::CaseOverview;
 use crate::components::case_questionnaires::{intake_status, CaseIntakeTaskSummary};
 use crate::components::case_tabs::{CaseTab, CaseTabBar};
+use crate::components::case_team_card::CaseTeamCard;
 use crate::components::change_log::ChangeLog;
 use crate::components::guard::require_login;
 use crate::components::layout::Layout;
@@ -2201,7 +2202,7 @@ pub fn CaseDetail(
                     show_intake=state.is_volunteer_or_admin() && can_read_case_material
                     show_case_info=can_read_case_material
                     show_people=has_information_management_access
-                    show_team=state.is_volunteer_or_admin()
+                    show_team=state.is_volunteer_or_admin() && !can_read_case_material
                     can_edit_people=can_edit && has_information_management_access
                     show_plan=state.is_volunteer_or_admin()
                     can_edit_plan=can_edit
@@ -2268,7 +2269,13 @@ pub fn CaseDetail(
                 class="space-y-6"
             >
                 <div class=shown_on(&[CaseTab::Overview])>{overview}</div>
-                <div class=shown_on(&[CaseTab::Intake])>{intake_tasks} {case_information}</div>
+                <div class=shown_on(&[CaseTab::Intake])>
+                    {intake_tasks}
+                    {(state.is_volunteer_or_admin() && can_read_case_material).then(|| view! {
+                        <CaseTeamCard case_id=case_sv.get_value() />
+                    })}
+                    {case_information}
+                </div>
                 <div class=shown_on(&[CaseTab::CaseNotes])>
                     <CaseNotesPanel case_id=case_sv.get_value() can_add=can_note />
                 </div>

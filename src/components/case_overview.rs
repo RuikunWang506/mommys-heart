@@ -2,13 +2,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 
-use crate::components::admin_case_team::CaseTeam;
 use crate::components::case_contacts::CaseContactsPanel;
 use crate::components::case_plan::CasePlanCard;
+use crate::components::case_team_card::CaseTeamCard;
 use crate::components::case_questionnaires::intake_status;
-use crate::components::design::{icon, Icon};
 use crate::helpers::client_card::{ClientCard, PersonOnFile, SignupOnFile};
-use crate::helpers::format::{access_label, badge_pill, initials};
+use crate::helpers::format::initials;
 use crate::helpers::visibility::Visibility;
 use crate::server_fns::case_contacts::{
     case_client_signup, list_case_contacts, CaseContact, CaseContactRole, ClientSignup,
@@ -17,9 +16,6 @@ use crate::server_fns::case_notes::{
     list_case_notes, CaseNoteListFilters, CaseNoteListItem, CaseNoteState,
 };
 use crate::server_fns::case_properties::CaseProperty;
-use crate::server_fns::case_team::load_case_team;
-use crate::server_fns::cases::list_case_team;
-use crate::server_fns::users::AccountRole;
 use crate::server_fns::err_text;
 use crate::state::AppState;
 
@@ -31,15 +27,6 @@ const SMALL_BUTTON: &str = "rounded-full border border-slate-700 bg-slate-900 px
 const LINK: &str = "text-sm font-semibold text-primary-300 underline-offset-2 hover:underline";
 const RECENT_LIMIT: usize = 4;
 
-/// One row of the Overview's team card; `role` is only known to admins.
-#[derive(Clone)]
-struct TeamRow {
-    user_id: String,
-    name: String,
-    capabilities: Vec<crate::server_fns::capabilities::CaseCapability>,
-    role: Option<AccountRole>,
-}
-
 #[component]
 pub fn CaseOverview(
     case_id: String,
@@ -48,6 +35,8 @@ pub fn CaseOverview(
     show_intake: bool,
     show_case_info: bool,
     show_people: bool,
+    /// Show the case team here, for viewers who can't open the Intake tab
+    /// where it normally is.
     show_team: bool,
     can_edit_people: bool,
     show_plan: bool,
@@ -131,155 +120,6 @@ pub fn CaseOverview(
         });
     }
 
-    let team = RwSignal::new(Vec::<TeamRow>::new());
-    let team_loading = RwSignal::new(show_team);
-    let team_error = RwSignal::new(String::new());
-    let team_reload = RwSignal::new(0u32);
-    // Reactive so the Edit button appears if the role loads after mount.
-    let can_edit_team = move || show_team && state.has_operations_admin_permissions();
-    let is_site_admin = untrack(|| state.is_site_admin());
-    let editing_team = RwSignal::new(false);
-    let team_notice = RwSignal::new(String::new());
-    let editor_reload = RwSignal::new(0u32);
-    if show_team {
-        Effect::new(move |_| {
-            let generation = team_reload.get();
-            // Admins read the editor's source so both views list the same people.
-            let full = can_edit_team();
-            spawn_local(async move {
-                let case_id = case_sv.get_value();
-                let result = if full {
-                    load_case_team(case_id).await.map(|members| {
-                        members
-                            .into_iter()
-                            .map(|m| TeamRow {
-                                name: m.full_name(),
-                                user_id: m.user_id,
-                                capabilities: m.capabilities,
-                                role: Some(m.role),
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                } else {
-                    list_case_team(case_id).await.map(|members| {
-                        members
-                            .into_iter()
-                            .map(|m| TeamRow {
-                                user_id: m.user_id,
-                                name: m.name,
-                                capabilities: m.capabilities,
-                                role: None,
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                };
-                if team_reload.try_get_untracked() != Some(generation) {
-                    return;
-                }
-                let _ = team_loading.try_set(false);
-                match result {
-                    Ok(members) => {
-                        let _ = team.try_set(members);
-                        let _ = team_error.try_set(String::new());
-                    }
-                    Err(e) => {
-                        let _ = team_error.try_set(err_text(e));
-                    }
-                }
-            });
-        });
-    }
-    let close_team_editor = Callback::new(move |saved: Option<String>| {
-        editing_team.set(false);
-        if let Some(message) = saved {
-            team_notice.set(message);
-            team_reload.update(|value| *value += 1);
-        }
-    });
-    let team_summary = move || {
-        if !show_team {
-            return ().into_any();
-        }
-        view! {
-            <section id="case-team" class=CARD aria-labelledby="team-heading">
-                <div class=CARD_HEAD>
-                    <h2 id="team-heading" class="text-[19px] font-semibold">"Case team"</h2>
-                    {move || can_edit_team().then(|| view! {
-                        <button
-                            type="button"
-                            class=format!("{SMALL_BUTTON} inline-flex items-center gap-1.5")
-                            aria-label="Edit case team"
-                            aria-expanded=move || editing_team.get().to_string()
-                            on:click=move |_| {
-                                team_notice.set(String::new());
-                                editing_team.update(|open| *open = !*open);
-                            }
-                        >
-                            {icon(Icon::Pencil, "h-3.5 w-3.5")}
-                            "Edit"
-                        </button>
-                    })}
-                </div>
-                <Show when=move || !team_notice.get().is_empty()>
-                    <p class="mt-3 text-sm text-emerald-300" role="status">{move || team_notice.get()}</p>
-                </Show>
-                {move || {
-                    if team_loading.get() {
-                        return view! { <p class="mt-3 text-sm text-slate-500">"Loading\u{2026}"</p> }.into_any();
-                    }
-                    if !team_error.get().is_empty() {
-                        return view! { <p class="mt-3 text-sm text-rose-400">{team_error.get()}</p> }.into_any();
-                    }
-                    let members = team.get();
-                    if members.is_empty() {
-                        return view! { <p class="mt-3 text-sm text-slate-500">"No one is assigned to this case yet."</p> }.into_any();
-                    }
-                    view! {
-                        <ul class="mt-4 space-y-4">
-                            {members
-                                .into_iter()
-                                .map(|member| {
-                                    let access = access_label(&member.capabilities);
-                                    let href = if member.role.is_some() {
-                                        format!("/admin/users/{}", member.user_id)
-                                    } else {
-                                        format!("/profile/{}", member.user_id)
-                                    };
-                                    view! {
-                                        <li class="flex items-center gap-3">
-                                            <span
-                                                aria-hidden="true"
-                                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f3ece1] text-sm font-bold text-[#5b4f43]"
-                                            >
-                                                {initials(&member.name)}
-                                            </span>
-                                            <div class="min-w-0 flex-1">
-                                                <A
-                                                    href=href
-                                                    attr:class="block truncate font-bold hover:text-primary-300"
-                                                >
-                                                    {member.name}
-                                                </A>
-                                                {member.role.map(|role| view! {
-                                                    <span class="block text-xs text-slate-500">{role.label()}</span>
-                                                })}
-                                            </div>
-                                            {access.map(|(label, colors)| view! {
-                                                <span class=badge_pill(colors)>{label}</span>
-                                            })}
-                                        </li>
-                                    }
-                                })
-                                .collect_view()}
-                        </ul>
-                    }
-                        .into_any()
-                }}
-            </section>
-        }
-        .into_any()
-    };
-
     let intake = Memo::new(move |_| properties.with(|all| intake_status(all)));
     let intake_item = move || {
         let (intake_active, intake_summary) = intake.get();
@@ -346,9 +186,9 @@ pub fn CaseOverview(
 
     let needs_you = view! {
         <section class=CARD aria-labelledby="needs-you-heading">
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h2 id="needs-you-heading" class="text-xl font-semibold">"What needs you today"</h2>
-                <span class="rounded-full bg-slate-950 px-2.5 py-0.5 text-xs font-semibold text-slate-400">
+                <span class="whitespace-nowrap rounded-full bg-slate-950 px-2.5 py-0.5 text-xs font-semibold text-slate-400">
                     {move || match needs_count() {
                         1 => "1 item".to_string(),
                         n => format!("{n} items"),
@@ -499,7 +339,7 @@ pub fn CaseOverview(
                 <div class=CARD_HEAD>
                     <h2 id="client-details-heading" class="text-[19px] font-semibold">"Client details"</h2>
                 </div>
-                <dl class="mt-3.5 space-y-2.5 text-sm">
+                <dl class="mt-3.5 grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-2">
                     <div>
                         <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">"Name"</dt>
                         <dd class="font-semibold text-slate-100">{value_or_blank(name_line)}</dd>
@@ -618,6 +458,23 @@ pub fn CaseOverview(
                     .collect::<Vec<_>>()}
             </dl>
             {move || {
+                let legal = properties.with(|all| legal_case_answers(all));
+                (!legal.is_empty()).then(|| view! {
+                    <p class="mt-4 text-sm font-semibold text-slate-400">"Legal case (volunteers only)"</p>
+                    <dl class="mt-2 space-y-2 text-[14.5px]">
+                        {legal
+                            .into_iter()
+                            .map(|(label, value)| view! {
+                                <div class="flex justify-between gap-3">
+                                    <dt class="shrink-0 text-slate-500">{label}</dt>
+                                    <dd class="min-w-0 text-right break-words">{value}</dd>
+                                </div>
+                            })
+                            .collect_view()}
+                    </dl>
+                })
+            }}
+            {move || {
                 let restricted_sections = properties.with(|all| {
                     let restricted: Vec<CaseProperty> = all
                         .iter()
@@ -712,28 +569,23 @@ pub fn CaseOverview(
         </section>
     };
 
+    // The main column runs in the order Julianne asked for: the client's
+    // details and the case information first, recommended next steps last.
+    // The case team is on the Intake tab.
     view! {
         <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
             <div class="min-w-0 space-y-6">
-                {needs_you}
-                {show_plan.then(|| view! { <CasePlanCard case_id=case_sv.get_value() can_edit=can_edit_plan can_note=can_note_plan /> })}
+                {client_details}
+                {show_case_info.then_some(case_info)}
                 <Show when=move || managing_people.get()>
                     <CaseContactsPanel case_id=case_sv.get_value() can_edit=can_edit_people />
                 </Show>
-                <Show when=move || editing_team.get()>
-                    <CaseTeam
-                        case_id=case_sv.get_value()
-                        is_site_admin=is_site_admin
-                        reload=editor_reload
-                        on_close=close_team_editor
-                    />
-                </Show>
+                {show_plan.then(|| view! { <CasePlanCard case_id=case_sv.get_value() can_edit=can_edit_plan can_note=can_note_plan /> })}
             </div>
             <aside class="space-y-6" aria-label="Case at a glance">
-                {client_details}
+                {needs_you}
                 {people_summary}
-                {team_summary}
-                {show_case_info.then_some(case_info)}
+                {show_team.then(|| view! { <CaseTeamCard case_id=case_sv.get_value() /> })}
                 {recent_activity}
             </aside>
         </div>
@@ -787,4 +639,32 @@ fn section_fill_counts(properties: &[CaseProperty]) -> Vec<(String, usize, usize
         }
     }
     sections
+}
+
+/// The family law intake answers staff look for first, with the labels the
+/// Overview shows. Blank answers are left out.
+const LEGAL_CASE_FIELDS: &[(&str, &str)] = &[
+    ("Legal issue type", "Legal issue"),
+    ("Case already filed", "Litigation status"),
+    ("Desired relief", "Action sought"),
+    ("Court type", "Court"),
+    ("Court location", "Court location"),
+    ("Index or docket number", "Index / docket number"),
+    ("Judge or referee", "Judge / referee"),
+    ("Next court date", "Next court date"),
+    ("Current counsel status", "Counsel"),
+    ("Current lawyer", "Client's lawyer"),
+];
+
+fn legal_case_answers(properties: &[CaseProperty]) -> Vec<(&'static str, String)> {
+    let section = crate::helpers::case_questionnaires::FAMILY_QUESTIONNAIRE.section;
+    LEGAL_CASE_FIELDS
+        .iter()
+        .filter_map(|(key, label)| {
+            properties
+                .iter()
+                .find(|p| p.section == section && p.key == *key && !p.value.trim().is_empty())
+                .map(|p| (*label, p.value.trim().to_string()))
+        })
+        .collect()
 }

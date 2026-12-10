@@ -24,6 +24,7 @@ pub mod components {
     pub mod case_contacts;
     pub mod case_number;
     pub mod case_overview;
+    pub mod case_team_card;
     pub mod case_plan;
     pub mod case_questionnaires;
     pub mod case_tabs;
