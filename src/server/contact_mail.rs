@@ -40,11 +40,19 @@ pub async fn start(
     selection: &ContactMailSelection,
     subject: &str,
     body: &str,
+    image_ids: &[String],
     creator_id: &str,
     creator_name: &str,
 ) -> Result<ContactMailTask, String> {
     service()
-        .start(selection, subject, body, creator_id, creator_name)
+        .start(
+            selection,
+            subject,
+            body,
+            image_ids,
+            creator_id,
+            creator_name,
+        )
         .await
 }
 
@@ -86,6 +94,7 @@ impl ContactMailTaskService {
         selection: &ContactMailSelection,
         subject: &str,
         body: &str,
+        image_ids: &[String],
         creator_id: &str,
         creator_name: &str,
     ) -> Result<ContactMailTask, String> {
@@ -96,9 +105,19 @@ impl ContactMailTaskService {
             }
             *active_slot = None;
         }
-        let task = repository::start_task(selection, subject, body, creator_id, creator_name)
-            .await
-            .map_err(|error| error.to_string())?;
+        let task = repository::start_task(
+            selection,
+            subject,
+            body,
+            image_ids,
+            creator_id,
+            creator_name,
+        )
+        .await
+        .map_err(|error| match error {
+            sqlx::Error::Protocol(message) => message,
+            other => other.to_string(),
+        })?;
         let public = task.to_public();
         let task = Arc::new(Mutex::new(task));
         let cancel = Arc::new(Notify::new());
@@ -154,13 +173,14 @@ impl ContactMailTaskService {
 }
 
 async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
-    let (task_id, subject, body, recipients) = {
-        let task = task.lock().await;
+    let (task_id, subject, body, recipients, images) = {
+        let mut task = task.lock().await;
         (
             task.id.clone(),
             task.subject.clone(),
             task.body.clone(),
             task.recipients.clone(),
+            std::mem::take(&mut task.images),
         )
     };
     let started_at = Utc::now();
@@ -242,7 +262,8 @@ async fn run_task(task: Arc<Mutex<MailTaskRecord>>, cancel: Arc<Notify>) {
 
         // The hourly task group is the in-flight unit. The lower service owns its
         // provider chunks and returns one final outcome for each contact.
-        let outcomes = send_contact_batch(&task_id, &batch_recipients, &subject, &body).await;
+        let outcomes =
+            send_contact_batch(&task_id, &batch_recipients, &subject, &body, &images).await;
         apply_batch_outcomes(&task, outcomes).await;
     }
 

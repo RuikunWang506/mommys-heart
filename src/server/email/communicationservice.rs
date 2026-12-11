@@ -23,6 +23,9 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// The GA data-plane API version for ACS Email.
 const API_VERSION: &str = "2023-03-31";
+/// The current GA version, which documents inline (CID) attachments; used only
+/// for messages that carry images.
+const API_VERSION_INLINE_IMAGES: &str = "2025-09-01";
 
 /// How many times to attempt a send before giving up (1 initial try + retries).
 const MAX_ATTEMPTS: u32 = 3;
@@ -85,6 +88,17 @@ pub struct EmailMessage {
     pub html: String,
     /// Plain-text fallback body.
     pub plain_text: String,
+    /// Images the HTML shows by `cid:` reference.
+    pub inline_images: Vec<InlineImage>,
+}
+
+/// An image sent inside an email and shown with `<img src="cid:...">`.
+#[derive(Clone, Debug)]
+pub struct InlineImage {
+    pub content_id: String,
+    pub file_name: String,
+    pub content_type: String,
+    pub data: Vec<u8>,
 }
 
 /// One recipient submitted to the high-level batch delivery path.
@@ -110,14 +124,15 @@ pub async fn send_contact_batch(
     recipients: &[EmailBatchRecipient],
     subject: &str,
     body: &str,
+    images: &[InlineImage],
 ) -> Vec<EmailBatchOutcome> {
     let (allowed, mut outcomes) = filter_do_not_contact(task_id, recipients).await;
     if allowed.is_empty() {
         return outcomes;
     }
-    let email = templates::contact_mail(&Brand::from_env(), subject, body);
+    let email = templates::contact_mail(&Brand::from_env(), subject, body, images);
     let context = format!("Contact mail task {task_id}");
-    outcomes.extend(send_standard_batch(&allowed, &email, &context).await);
+    outcomes.extend(send_standard_batch(&allowed, &email, images, &context).await);
     outcomes
 }
 
@@ -173,6 +188,7 @@ async fn filter_do_not_contact(
 async fn send_standard_batch(
     recipients: &[EmailBatchRecipient],
     email: &RenderedEmail,
+    images: &[InlineImage],
     context: &str,
 ) -> Vec<EmailBatchOutcome> {
     let cfg = EmailConfig::from_env();
@@ -206,6 +222,7 @@ async fn send_standard_batch(
                     subject: email.subject.clone(),
                     html: email.html.clone(),
                     plain_text: email.plain_text.clone(),
+                    inline_images: images.to_vec(),
                 },
             )
             .await
@@ -250,11 +267,16 @@ fn batch_email_recipient(recipient: &EmailBatchRecipient) -> EmailRecipient {
 pub async fn send_email(cfg: &EmailConfig, msg: &EmailMessage) -> Result<(), String> {
     let base = cfg.endpoint.trim_end_matches('/');
     let host = host_of(base)?;
-    let path_and_query = format!("/emails:send?api-version={API_VERSION}");
+    let api_version = if msg.inline_images.is_empty() {
+        API_VERSION
+    } else {
+        API_VERSION_INLINE_IMAGES
+    };
+    let path_and_query = format!("/emails:send?api-version={api_version}");
     let url = format!("{base}{path_and_query}");
 
     let (recipients, recipient_summary) = recipients_json(&msg.recipients)?;
-    let body = json!({
+    let mut body = json!({
         "senderAddress": cfg.sender_address,
         "content": {
             "subject": msg.subject,
@@ -263,6 +285,20 @@ pub async fn send_email(cfg: &EmailConfig, msg: &EmailMessage) -> Result<(), Str
         },
         "recipients": recipients,
     });
+    if !msg.inline_images.is_empty() {
+        body["attachments"] = msg
+            .inline_images
+            .iter()
+            .map(|image| {
+                json!({
+                    "name": image.file_name,
+                    "contentType": image.content_type,
+                    "contentInBase64": STANDARD.encode(&image.data),
+                    "contentId": image.content_id,
+                })
+            })
+            .collect();
+    }
     // Serialize once: the exact bytes we hash must be the exact bytes we send.
     let serialized =
         serde_json::to_string(&body).map_err(|e| format!("email encode failed: {e}"))?;

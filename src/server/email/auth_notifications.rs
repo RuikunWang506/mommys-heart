@@ -99,6 +99,7 @@ async fn deliver(
         subject: email.subject.clone(),
         html: email.html.clone(),
         plain_text: email.plain_text.clone(),
+        inline_images: Vec::new(),
     };
     if let Err(e) = send_email(&cfg, &msg).await {
         crate::server::db::email_failures::record(

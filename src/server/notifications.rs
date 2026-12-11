@@ -588,6 +588,7 @@ async fn dispatch(
             subject: email.subject.clone(),
             html: email.html.clone(),
             plain_text: email.plain_text.clone(),
+            inline_images: Vec::new(),
         };
         if let Err(error) = send_email(cfg, &message).await {
             tracing::warn!(

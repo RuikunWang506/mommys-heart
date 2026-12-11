@@ -12,8 +12,9 @@ use crate::server_fns::contact_directory::{list_contact_categories, ContactCateg
 use crate::server_fns::contact_mail::{
     cancel_contact_mail_task, list_contact_mail_candidates, load_contact_mail_task,
     preview_blocked_recipients, start_contact_mail_task, BlockedRecipient, ContactMailCandidate,
-    ContactMailFilters, ContactMailSelection, ContactMailTask, MAIL_RECIPIENTS_PER_EMAIL,
-    MAIL_SEND_INTERVAL_SECS, MAX_MAIL_BODY, MAX_MAIL_SUBJECT,
+    ContactMailFilters, ContactMailImage, ContactMailSelection, ContactMailTask,
+    MAIL_RECIPIENTS_PER_EMAIL, MAIL_SEND_INTERVAL_SECS, MAX_MAIL_BODY, MAX_MAIL_IMAGES,
+    MAX_MAIL_IMAGE_BYTES, MAX_MAIL_SUBJECT,
 };
 use crate::server_fns::contacts::ContactType;
 use crate::server_fns::err_text;
@@ -68,6 +69,9 @@ fn ContactMailWorkspace() -> impl IntoView {
     let all_matching = RwSignal::new(false);
     let subject = RwSignal::new(String::new());
     let body = RwSignal::new(String::new());
+    let images = RwSignal::new(Vec::<ContactMailImage>::new());
+    let image_busy = RwSignal::new(false);
+    let image_error = RwSignal::new(String::new());
     let blocked_recipients = RwSignal::new(Vec::<BlockedRecipient>::new());
 
     let active = Signal::derive(move || task.get().is_some_and(|task| task.status.is_active()));
@@ -232,6 +236,7 @@ fn ContactMailWorkspace() -> impl IntoView {
         }
         let launch_subject = subject.get_untracked();
         let launch_body = body.get_untracked();
+        let launch_images = images.get_untracked();
         let selection = ContactMailSelection {
             all_matching: all_matching.get_untracked(),
             filters: applied_filters.get_untracked(),
@@ -282,16 +287,24 @@ fn ContactMailWorkspace() -> impl IntoView {
                     if blocked.len() == 1 { " is" } else { "s are" },
                 ));
             }
+            let with_images = match launch_images.len() {
+                0 => String::new(),
+                1 => " with 1 image".to_string(),
+                n => format!(" with {n} images"),
+            };
             confirmation.push_str(&format!(
-                "Send this message to {sending} contact{}?",
+                "Send this message{with_images} to {sending} contact{}?",
                 if sending == 1 { "" } else { "s" },
             ));
             if !confirm(&confirmation) {
                 busy.set(false);
                 return;
             }
-            match start_contact_mail_task(selection, launch_subject, launch_body).await {
+            let image_ids = launch_images.iter().map(|image| image.id.clone()).collect();
+            match start_contact_mail_task(selection, launch_subject, launch_body, image_ids).await {
                 Ok(started) => {
+                    // The images now belong to the sent email and can't be reused.
+                    images.set(Vec::new());
                     task.set(Some(started));
                     blocked_recipients.set(Vec::new());
                     notice.set("Mail task started. This page will update as it sends.".to_string());
@@ -577,7 +590,7 @@ fn ContactMailWorkspace() -> impl IntoView {
 
                 <section class=PANEL>
                     <h2 class="text-lg font-semibold text-slate-100">"2. Write the message"</h2>
-                    <p class="mt-1 text-sm text-slate-500">"Plain text is safely formatted in the branded email template."</p>
+                    <p class="mt-1 text-sm text-slate-500">"Plain text is safely formatted in the branded email template. Images appear below the message."</p>
                     <label class="mt-4 block">
                         <span class=LABEL>"Subject"</span>
                         <input class=INPUT maxlength=MAX_MAIL_SUBJECT prop:value=move || subject.get()
@@ -594,6 +607,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                             {move || body.get().chars().count()} "/" {MAX_MAIL_BODY}
                         </span>
                     </label>
+                    <MailImages images=images busy=image_busy error=image_error />
                 </section>
 
                 <section class=PANEL>
@@ -755,6 +769,125 @@ fn TaskProgress(
             </section>
         }
         .into_any()
+    }
+}
+
+/// Images to show below the message. Each is uploaded as soon as it's chosen and
+/// only sent if the email is started with it.
+#[component]
+fn MailImages(
+    images: RwSignal<Vec<ContactMailImage>>,
+    busy: RwSignal<bool>,
+    error: RwSignal<String>,
+) -> impl IntoView {
+    let used_bytes = move || images.get().iter().map(|image| image.size).sum::<usize>();
+    let full = move || images.get().len() >= MAX_MAIL_IMAGES;
+
+    let add = move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            use wasm_bindgen::JsCast;
+
+            let Some(input) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id("mail-image-file"))
+                .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
+            else {
+                return;
+            };
+            let Some(file) = input.files().and_then(|files| files.get(0)) else {
+                return;
+            };
+            input.set_value("");
+            error.set(String::new());
+            if images.get_untracked().len() >= MAX_MAIL_IMAGES {
+                error.set(format!(
+                    "An email can include up to {MAX_MAIL_IMAGES} images."
+                ));
+                return;
+            }
+            let used = images
+                .get_untracked()
+                .iter()
+                .map(|image| image.size)
+                .sum::<usize>();
+            if used + file.size() as usize > MAX_MAIL_IMAGE_BYTES {
+                error.set(format!(
+                    "That image would take the email over {} of images. Try a smaller one.",
+                    file_size(MAX_MAIL_IMAGE_BYTES),
+                ));
+                return;
+            }
+            let Ok(form_data) = web_sys::FormData::new() else {
+                error.set("That image could not be read.".to_string());
+                return;
+            };
+            let _ = form_data.append_with_blob_and_filename("file", &file, &file.name());
+            busy.set(true);
+            spawn_local(async move {
+                match crate::server_fns::contact_mail::upload_contact_mail_image(form_data.into())
+                    .await
+                {
+                    Ok(image) => images.update(|list| list.push(image)),
+                    Err(server_error) => error.set(err_text(server_error)),
+                }
+                busy.set(false);
+            });
+        }
+    };
+
+    let remove = move |id: String| {
+        images.update(|list| list.retain(|image| image.id != id));
+        spawn_local(async move {
+            let _ = crate::server_fns::contact_mail::discard_contact_mail_image(id).await;
+        });
+    };
+
+    view! {
+        <div class="mt-3">
+            <span class=LABEL>"Images (optional)"</span>
+            <ul class="space-y-1">
+                {move || images.get().into_iter().map(|image| {
+                    let id = image.id.clone();
+                    let name = image.file_name.clone();
+                    view! {
+                        <li class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 px-3 py-2 text-sm text-slate-200">
+                            <span class="min-w-0 truncate">{image.file_name} <span class="text-xs text-slate-500">" · " {file_size(image.size)}</span></span>
+                            <button type="button" class="shrink-0 text-xs text-rose-300 hover:text-rose-200"
+                                aria-label=format!("Remove {name}")
+                                on:click=move |_| remove(id.clone())>"Remove"</button>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+            <Show when=move || !full()>
+                <label class="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:border-slate-500"
+                    class:opacity-50=move || busy.get()>
+                    {move || if busy.get() { "Adding image..." } else { "Add image" }}
+                    <input id="mail-image-file" type="file" accept="image/png,image/jpeg,image/gif" class="sr-only"
+                        prop:disabled=move || busy.get() on:change=add />
+                </label>
+            </Show>
+            <p class="mt-1 text-xs text-slate-500">
+                {move || format!(
+                    "PNG, JPG or GIF. Up to {MAX_MAIL_IMAGES} images and {} in all ({} used).",
+                    file_size(MAX_MAIL_IMAGE_BYTES),
+                    file_size(used_bytes()),
+                )}
+            </p>
+            <Show when=move || !error.get().is_empty()>
+                <p role="alert" class="mt-1 text-xs text-rose-300">{move || error.get()}</p>
+            </Show>
+        </div>
+    }
+}
+
+fn file_size(bytes: usize) -> String {
+    if bytes < 1024 * 1024 {
+        format!("{} KB", (bytes + 1023) / 1024)
+    } else {
+        let megabytes = format!("{:.1}", bytes as f64 / (1024.0 * 1024.0));
+        format!("{} MB", megabytes.trim_end_matches(".0"))
     }
 }
 

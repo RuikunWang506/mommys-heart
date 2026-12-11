@@ -1,6 +1,7 @@
 //! Admin contact-mail campaigns: recipient selection, task progress, and cancellation.
 
 use leptos::prelude::*;
+use leptos::server_fn::codec::{MultipartData, MultipartFormData};
 use serde::{Deserialize, Serialize};
 
 use crate::server_fns::contacts::ContactType;
@@ -13,6 +14,18 @@ pub const MAX_MAIL_BODY: usize = 20_000;
 pub const MAIL_RECIPIENTS_PER_EMAIL: usize = 50;
 /// Seconds between batches of a contact-mail task.
 pub const MAIL_SEND_INTERVAL_SECS: u64 = 60;
+/// Images one email can carry. Every recipient downloads them, so keep it small.
+pub const MAX_MAIL_IMAGES: usize = 3;
+/// Combined size of an email's images, well under the provider's 10 MB limit.
+pub const MAX_MAIL_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+
+/// An image uploaded for the email being written, not yet sent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContactMailImage {
+    pub id: String,
+    pub file_name: String,
+    pub size: usize,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ContactMailFilters {
@@ -207,6 +220,7 @@ pub async fn start_contact_mail_task(
     selection: ContactMailSelection,
     subject: String,
     body: String,
+    #[server(default)] image_ids: Vec<String>,
 ) -> Result<ContactMailTask, ServerFnError> {
     let user = crate::server::permissions::require_user().await?;
     crate::server::permissions::require_operations_admin(&user)?;
@@ -240,13 +254,114 @@ pub async fn start_contact_mail_task(
         ));
     }
 
+    let mut seen = std::collections::HashSet::new();
+    let image_ids: Vec<String> = image_ids
+        .into_iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty() && seen.insert(id.clone()))
+        .collect();
+    if image_ids.len() > MAX_MAIL_IMAGES {
+        return Err(ServerFnError::new(format!(
+            "An email can include up to {MAX_MAIL_IMAGES} images."
+        )));
+    }
+
     let selection = ContactMailSelection {
         all_matching: selection.all_matching,
         filters: normalize_filters(selection.filters),
         contact_ids: clean_ids(selection.contact_ids),
         excluded_contact_ids: clean_ids(selection.excluded_contact_ids),
     };
-    crate::server::contact_mail::start(&selection, &subject, &body, &user.id, &user.full_name())
+    crate::server::contact_mail::start(
+        &selection,
+        &subject,
+        &body,
+        &image_ids,
+        &user.id,
+        &user.full_name(),
+    )
+    .await
+    .map_err(ServerFnError::new)
+}
+
+/// Upload an image (PNG, JPEG or GIF) to show in the email being written. It is
+/// only sent once the email is started with its id.
+#[server(prefix = "/api", input = MultipartFormData)]
+pub async fn upload_contact_mail_image(
+    data: MultipartData,
+) -> Result<ContactMailImage, ServerFnError> {
+    let user = crate::server::permissions::require_user().await?;
+    crate::server::permissions::require_operations_admin(&user)?;
+    crate::server::permissions::require_information_management_access(&user)?;
+
+    let mut multipart = data
+        .into_inner()
+        .ok_or_else(|| ServerFnError::new("Malformed upload."))?;
+    let mut file_name = String::new();
+    let mut bytes: Option<Vec<u8>> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ServerFnError::new(format!("Malformed upload: {e}")))?
+    {
+        if field.name() == Some("file") && bytes.is_none() {
+            file_name = field.file_name().unwrap_or("image").to_string();
+            bytes = Some(
+                field
+                    .bytes()
+                    .await
+                    .map_err(|e| ServerFnError::new(format!("Could not read that image: {e}")))?
+                    .to_vec(),
+            );
+        } else {
+            let _ = field.bytes().await;
+        }
+    }
+    let bytes = bytes.ok_or_else(|| ServerFnError::new("Choose an image to add."))?;
+    if bytes.is_empty() {
+        return Err(ServerFnError::new("That image is empty."));
+    }
+    if bytes.len() > MAX_MAIL_IMAGE_BYTES {
+        return Err(ServerFnError::new(
+            "That image is too large. Images in one email can add up to 5 MB.",
+        ));
+    }
+    let content_type = match infer::get(&bytes).map(|kind| kind.mime_type()) {
+        Some(mime @ ("image/png" | "image/jpeg" | "image/gif")) => mime,
+        _ => {
+            return Err(ServerFnError::new(
+                "Use a PNG, JPG or GIF image. Most email programs can't show other kinds.",
+            ))
+        }
+    };
+    let file_name = file_name
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("image")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect::<String>();
+    let id =
+        crate::server::db::contact_mail::store_image(&file_name, content_type, &bytes, &user.id)
+            .await
+            .map_err(ServerFnError::new)?;
+    Ok(ContactMailImage {
+        id,
+        file_name,
+        size: bytes.len(),
+    })
+}
+
+/// Remove an uploaded image from the email being written.
+#[server(prefix = "/api")]
+pub async fn discard_contact_mail_image(id: String) -> Result<(), ServerFnError> {
+    let user = crate::server::permissions::require_user().await?;
+    crate::server::permissions::require_operations_admin(&user)?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server::db::contact_mail::discard_image(id.trim(), &user.id)
         .await
         .map_err(ServerFnError::new)
 }

@@ -5,6 +5,7 @@ use sqlx::{Postgres, Transaction};
 use std::collections::HashSet;
 
 use crate::server::db::{ids, pool, property_filters};
+use crate::server::email::InlineImage;
 use crate::server_fns::contact_mail::{
     ContactMailCandidate, ContactMailFailure, ContactMailFilters, ContactMailSelection,
     ContactMailTask, ContactMailTaskStatus,
@@ -80,6 +81,8 @@ pub struct MailTaskRecord {
     pub cancel_requested_by_name: String,
     pub error: String,
     pub recipients: Vec<MailRecipientRecord>,
+    /// Images shown in the email, in order.
+    pub images: Vec<InlineImage>,
 }
 
 impl MailTaskRecord {
@@ -253,6 +256,7 @@ pub async fn start_task(
     selection: &ContactMailSelection,
     subject: &str,
     body: &str,
+    image_ids: &[String],
     creator_id: &str,
     creator_name: &str,
 ) -> Result<MailTaskRecord, sqlx::Error> {
@@ -314,6 +318,7 @@ pub async fn start_task(
             error: String::new(),
         });
     }
+    let images = attach_images(&mut tx, &id, image_ids, creator_id).await?;
     tx.commit().await?;
 
     Ok(MailTaskRecord {
@@ -334,7 +339,100 @@ pub async fn start_task(
         cancel_requested_by_name: String::new(),
         error: String::new(),
         recipients: recipient_records,
+        images,
     })
+}
+
+/// Keep an uploaded image until a send uses it. Images nobody sent within a day
+/// are cleared out at the next upload.
+pub async fn store_image(
+    file_name: &str,
+    content_type: &str,
+    data: &[u8],
+    uploaded_by_id: &str,
+) -> Result<String, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM contact_mail_images
+         WHERE task_id IS NULL AND created_at < now() - interval '1 day'",
+    )
+    .execute(pool())
+    .await?;
+    let id = ids::opaque("mailimg");
+    sqlx::query(
+        "INSERT INTO contact_mail_images (id, file_name, content_type, data, uploaded_by_id)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(&id)
+    .bind(file_name)
+    .bind(content_type)
+    .bind(data)
+    .bind(uploaded_by_id)
+    .execute(pool())
+    .await?;
+    Ok(id)
+}
+
+/// Drop an uploaded image that hasn't been sent.
+pub async fn discard_image(id: &str, uploaded_by_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM contact_mail_images
+         WHERE id = $1 AND uploaded_by_id = $2 AND task_id IS NULL",
+    )
+    .bind(id)
+    .bind(uploaded_by_id)
+    .execute(pool())
+    .await?;
+    Ok(())
+}
+
+/// Attach the sender's uploaded images to a new task, in the order given, and
+/// return them for sending. Every id must be an unsent upload of theirs.
+async fn attach_images(
+    tx: &mut Transaction<'_, Postgres>,
+    task_id: &str,
+    image_ids: &[String],
+    uploaded_by_id: &str,
+) -> Result<Vec<InlineImage>, sqlx::Error> {
+    if image_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let attached = sqlx::query(
+        "UPDATE contact_mail_images
+         SET task_id = $1, ord = array_position($2::text[], id)
+         WHERE id = ANY($2) AND task_id IS NULL AND uploaded_by_id = $3",
+    )
+    .bind(task_id)
+    .bind(image_ids)
+    .bind(uploaded_by_id)
+    .execute(&mut **tx)
+    .await?;
+    if attached.rows_affected() != image_ids.len() as u64 {
+        return Err(sqlx::Error::Protocol(
+            "One of the images is no longer available. Add it again and try once more.".into(),
+        ));
+    }
+    let rows: Vec<(i32, String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT ord, file_name, content_type, data FROM contact_mail_images
+         WHERE task_id = $1 ORDER BY ord",
+    )
+    .bind(task_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let total: usize = rows.iter().map(|(_, _, _, data)| data.len()).sum();
+    if total > crate::server_fns::contact_mail::MAX_MAIL_IMAGE_BYTES {
+        return Err(sqlx::Error::Protocol(
+            "The images add up to more than 5 MB. Remove one and try again.".into(),
+        ));
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(ord, file_name, content_type, data)| InlineImage {
+            content_id: format!("image{ord}"),
+            file_name,
+            content_type,
+            data,
+        })
+        .collect())
 }
 
 #[derive(sqlx::FromRow)]

@@ -18,5 +18,5 @@ pub mod templates;
 
 pub use communicationservice::{
     send_contact_batch, send_email, EmailBatchOutcome, EmailBatchRecipient, EmailKind,
-    EmailMessage, EmailRecipient, EmailRecipients, MAX_RECIPIENTS_PER_MESSAGE,
+    EmailMessage, EmailRecipient, EmailRecipients, InlineImage, MAX_RECIPIENTS_PER_MESSAGE,
 };
