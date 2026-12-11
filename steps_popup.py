@@ -18,7 +18,7 @@ page.on("dialog", on_dialog)
 admin()
 def send(subject):
     page.goto(BASE + "/contacts/mail"); settle(page); page.wait_for_timeout(2500)
-    boxes = page.locator("main input[type=checkbox]")
+    boxes = page.locator("main input.h-4.w-4[type=checkbox]")
     boxes.nth(0).check(); boxes.nth(1).check()
     page.get_by_label("Subject").fill(subject)
     page.get_by_label("Message").fill("Hello,\n\nA test message.\n\nThank you")

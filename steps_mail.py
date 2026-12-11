@@ -17,6 +17,8 @@ def png(w, h, rgb):
     def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
+urls = {}
+page.on("request", lambda r: urls.setdefault("start", r.url) if "/api/start_contact_mail_task" in r.url else None)
 dialogs = []
 def on_dialog(d):
     dialogs.append(d.message); log("DIALOG: " + d.message.replace("\n", " | ")); d.accept()
@@ -25,7 +27,7 @@ admin()
 
 def compose(subject):
     page.goto(BASE + "/contacts/mail"); settle(page); page.wait_for_timeout(2500)
-    boxes = page.locator("main input[type=checkbox]")
+    boxes = page.locator("main input.h-4.w-4[type=checkbox]")
     log(f"contact checkboxes: {boxes.count()}")
     boxes.nth(0).check(); boxes.nth(1).check()
     page.get_by_label("Subject").fill(subject)
@@ -68,6 +70,7 @@ section("images", images)
 def reuse():
     # An image already sent can't be attached to a second send.
     iid = sql("SELECT id FROM contact_mail_images WHERE task_id IS NOT NULL LIMIT 1")
-    r = page.request.post(BASE + "/api/start_contact_mail_task", data=json.dumps({"selection": {"all_matching": False, "filters": {"query": "", "category_ids": [], "contact_type": None, "organization_id": ""}, "contact_ids": [sql("SELECT id FROM contacts WHERE email <> '' LIMIT 1")], "excluded_contact_ids": []}, "subject": "Reuse", "body": "x", "image_ids": [iid]}), headers={"Content-Type": "application/json"})
+    log("start url: " + urls.get("start", "?"))
+    r = page.request.post(urls.get("start", BASE + "/api/start_contact_mail_task"), data=json.dumps({"selection": {"all_matching": False, "filters": {"query": "", "category_ids": [], "contact_type": None, "organization_id": ""}, "contact_ids": [sql("SELECT id FROM contacts WHERE email <> '' LIMIT 1")], "excluded_contact_ids": []}, "subject": "Reuse", "body": "x", "image_ids": [iid]}), headers={"Content-Type": "application/json"})
     log(f"reuse sent image -> HTTP {r.status}: {r.text()[:200]}")
 section("reuse", reuse)

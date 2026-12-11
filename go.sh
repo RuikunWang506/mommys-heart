@@ -52,7 +52,7 @@ mockacs)
   sleep 1; echo mock acs started
   ;;
 fmt)
-  cd $REPO && cargo fmt --check > $OUTD/fmt.txt 2>&1; echo "FMT_EXIT $?" | tee -a $OUTD/fmt.txt; head -60 $OUTD/fmt.txt
+  cd $REPO && { cargo fmt --version >/dev/null 2>&1 || rustup component add rustfmt >/dev/null 2>&1; } && cargo fmt --check > $OUTD/fmt.txt 2>&1; echo "FMT_EXIT $?" | tee -a $OUTD/fmt.txt; head -60 $OUTD/fmt.txt
   ;;
 mock)
   pkill -f mock_azure.py; sleep 0.5
