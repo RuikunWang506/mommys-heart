@@ -46,6 +46,14 @@ serve)
   for i in $(seq 1 120); do curl -s -o /dev/null http://127.0.0.1:3000/login && break; sleep 2; done
   curl -s -o /dev/null -w "login page HTTP %{http_code}\n" http://127.0.0.1:3000/login
   ;;
+mockacs)
+  pkill -f mock_acs.py; sleep 0.5; rm -rf $OUTD/acs_requests
+  nohup python3 $UC/mock_acs.py > $OUTD/mockacs.log 2>&1 &
+  sleep 1; echo mock acs started
+  ;;
+fmt)
+  cd $REPO && cargo fmt --check > $OUTD/fmt.txt 2>&1; echo "FMT_EXIT $?" | tee -a $OUTD/fmt.txt; head -60 $OUTD/fmt.txt
+  ;;
 mock)
   pkill -f mock_azure.py; sleep 0.5
   nohup python3 $UC/mock_azure.py > $OUTD/mock.log 2>&1 &
