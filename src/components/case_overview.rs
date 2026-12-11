@@ -569,9 +569,8 @@ pub fn CaseOverview(
         </section>
     };
 
-    // The main column runs in the order Julianne asked for: the client's
-    // details and the case information first, recommended next steps last.
-    // The case team is on the Intake tab.
+    // The client's details and case information lead the main column and
+    // recommended next steps end it; the case team is on the Intake tab.
     view! {
         <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
             <div class="min-w-0 space-y-6">
