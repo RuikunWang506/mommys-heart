@@ -134,6 +134,8 @@ pub struct Volunteer {
     pub last_name: String,
     pub email: String,
     #[serde(default)]
+    pub specialties: Vec<String>,
+    #[serde(default)]
     pub skills_focus: String,
     /// Pre-formatted for display; only ever shown, never compared.
     pub agreed_at: String,
@@ -244,6 +246,7 @@ pub async fn save_my_volunteer_details(
         .map_err(ServerFnError::new)?;
 
     Ok(VolunteerDetailsView {
+        specialties: details.specialties,
         skills_focus: details.skills_focus,
         volunteer_role: details.volunteer_role,
         date_of_birth: details.date_of_birth,
@@ -257,6 +260,35 @@ pub async fn save_my_volunteer_details(
         // The signature block is not editable here; it stays as signed.
         ..existing.details
     })
+}
+
+/// Set a volunteer's specialties for them, so an admin can file volunteers who
+/// signed up before the list existed. Unknown names are dropped; at least one
+/// is required, as on the volunteer's own form. Returns the stored list.
+#[server(prefix = "/api")]
+pub async fn set_volunteer_specialties(
+    user_id: String,
+    specialties: Vec<String>,
+) -> Result<Vec<String>, ServerFnError> {
+    use crate::helpers::volunteer_details::normalize_specialties;
+    use crate::server::db::volunteers;
+    use crate::server::permissions::{require_operations_admin, require_user};
+
+    let actor = require_user().await?;
+    require_operations_admin(&actor)?;
+    let specialties = normalize_specialties(&specialties);
+    if specialties.is_empty() {
+        return Err(ServerFnError::new(
+            "Tick at least one area this volunteer helps with (or Other).",
+        ));
+    }
+    let found = volunteers::set_specialties(&user_id, &specialties, &actor.full_name())
+        .await
+        .map_err(ServerFnError::new)?;
+    if !found {
+        return Err(ServerFnError::new("This person has no volunteer record."));
+    }
+    Ok(specialties)
 }
 
 /// Reveal one volunteer's Social Security Number, formatted `000-00-0000`. Site

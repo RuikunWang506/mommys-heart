@@ -151,6 +151,12 @@ pub fn CaseQuestionnaires(
                             "Complete these forms to move the intake forward."
                         </p>
                     </div>
+                    <A
+                        href="/intake-preview"
+                        attr:class="ml-auto text-sm font-medium text-primary-400 hover:text-primary-300"
+                    >
+                        "Preview all questions"
+                    </A>
                     <span class=if active_count == 0 {
                         "rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30"
                     } else {

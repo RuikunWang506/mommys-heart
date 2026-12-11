@@ -669,6 +669,8 @@ fn validate_new_record(
                 mobile: mapping.core_value(row, CoreField::Mobile).to_string(),
                 address: mapping.core_value(row, CoreField::Address).to_string(),
                 job_title: mapping.core_value(row, CoreField::JobTitle).to_string(),
+                credentials: mapping.core_value(row, CoreField::Credentials).to_string(),
+                secondary_email: mapping.core_value(row, CoreField::SecondaryEmail).to_string(),
                 organization_id: if will_have_organization {
                     // A placeholder that only has to be non-empty for validation.
                     "pending".to_string()
@@ -1255,6 +1257,8 @@ async fn write_contact(
                 mobile: mapping.core_value(row, CoreField::Mobile).to_string(),
                 address: mapping.core_value(row, CoreField::Address).to_string(),
                 job_title: mapping.core_value(row, CoreField::JobTitle).to_string(),
+                credentials: mapping.core_value(row, CoreField::Credentials).to_string(),
+                secondary_email: mapping.core_value(row, CoreField::SecondaryEmail).to_string(),
                 organization_id: organization_id.clone(),
                 types: parse_types(
                     mapping.core_value(row, CoreField::ContactTypes),
@@ -1270,8 +1274,10 @@ async fn write_contact(
             sqlx::query(
                 "INSERT INTO contacts
                     (id, first_name, last_name, preferred_name, email, phone, mobile, address,
-                     job_title, organization_id, types, source, description, do_not_contact)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, nullif($10, ''), $11, $12, $13, $14)",
+                     job_title, organization_id, types, source, description, do_not_contact,
+                     credentials, secondary_email)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, nullif($10, ''), $11, $12, $13, $14,
+                         $15, $16)",
             )
             .bind(&id)
             .bind(&input.first_name)
@@ -1293,6 +1299,8 @@ async fn write_contact(
             .bind(&input.source)
             .bind(&input.description)
             .bind(input.do_not_contact)
+            .bind(&input.credentials)
+            .bind(&input.secondary_email)
             .execute(&mut **tx)
             .await
             .map_err(|e| e.to_string())?;
@@ -1383,6 +1391,36 @@ async fn update_contact_fields(
     if !description.trim().is_empty() {
         let value = clean_text(description, "description", MAX_LONG_TEXT)?;
         sqlx::query("UPDATE contacts SET description = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&value)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    let credentials = mapping.core_value(row, CoreField::Credentials);
+    if !credentials.trim().is_empty() {
+        let value = crate::server_fns::contacts::clean_credentials(credentials)?;
+        sqlx::query("UPDATE contacts SET credentials = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&value)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    // Checked against the email already on file, since the file's own email
+    // column is what matched this row and is not rewritten.
+    let secondary_email = mapping.core_value(row, CoreField::SecondaryEmail);
+    if !secondary_email.trim().is_empty() {
+        let primary: String = sqlx::query_scalar("SELECT email FROM contacts WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        let value =
+            crate::server_fns::contacts::clean_secondary_email(secondary_email, &primary)?;
+        sqlx::query("UPDATE contacts SET secondary_email = $2 WHERE id = $1")
             .bind(id)
             .bind(&value)
             .execute(&mut **tx)

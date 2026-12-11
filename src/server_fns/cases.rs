@@ -285,6 +285,10 @@ pub async fn load_case(case_id: String) -> Result<Option<Case>, ServerFnError> {
         .map_err(ServerFnError::new)
 }
 
+/// How many cases the admin case picker lists at once. Typing narrows the list,
+/// which keeps it quick however many cases there are.
+pub const ADMIN_CASE_SEARCH_LIMIT: i64 = 10;
+
 /// Lightweight case search for the capability tool. Requires operations-admin
 /// permissions because it supports self-management and approval requests. It
 /// returns only case ids and names, never case contents.
@@ -295,7 +299,7 @@ pub async fn admin_search_cases(query: String) -> Result<Vec<CaseSummary>, Serve
 
     let user = require_user().await?;
     require_operations_admin(&user)?;
-    cases::search_lite(&query, 10)
+    cases::search_lite(&query, ADMIN_CASE_SEARCH_LIMIT)
         .await
         .map_err(ServerFnError::new)
 }

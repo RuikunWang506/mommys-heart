@@ -442,6 +442,25 @@ pub fn followups_for_answers(answers: &BTreeMap<String, String>) -> Vec<Required
     required
 }
 
+/// When a follow-up intake is required, in words, for the intake preview. Keep
+/// in step with [`followups_for_answers`].
+pub fn followup_trigger(questionnaire: &CaseQuestionnaire) -> &'static str {
+    match questionnaire.slug {
+        slug if slug == LEGAL_CONFLICT_QUESTIONNAIRE.slug => {
+            "Family / matrimonial or immigration legal help is Yes. Done before any legal work starts."
+        }
+        slug if slug == FAMILY_QUESTIONNAIRE.slug => "Family / matrimonial legal help needed is Yes.",
+        slug if slug == IMMIGRATION_QUESTIONNAIRE.slug => "Immigration help needed is Yes.",
+        slug if slug == MENTAL_HEALTH_QUESTIONNAIRE.slug => "Mental health / counseling support wanted is Yes.",
+        slug if slug == EMPLOYMENT_QUESTIONNAIRE.slug => "Employment / career / training help wanted is Yes.",
+        slug if slug == SUPERVISED_VISITATION_QUESTIONNAIRE.slug => "Supervised visitation is Yes.",
+        slug if slug == RESOURCE_QUESTIONNAIRE.slug => {
+            "Resource / stabilization help has any choice except None, or the client is outside New York State."
+        }
+        _ => "Every new client.",
+    }
+}
+
 /// Questionnaires that hold stored answers but are no longer required by the
 /// current general intake — e.g. "needs housing" was answered Yes, the housing
 /// form was filled in, and the answer was later changed to No.

@@ -153,6 +153,20 @@ pub async fn list_organizations(
         .map_err(ServerFnError::new)
 }
 
+/// Every organization's id and name, for the "Any organization" filters on
+/// Contacts, Send mail and Bulk edit properties. Archived ones come last and
+/// say so.
+#[server(prefix = "/api")]
+pub async fn list_organization_options() -> Result<Vec<(String, String)>, ServerFnError> {
+    use crate::server::db::organizations;
+    use crate::server::permissions::require_user;
+
+    let user = require_user().await?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server_fns::crm::require_staff(&user)?;
+    organizations::options().await.map_err(ServerFnError::new)
+}
+
 #[server(prefix = "/api")]
 pub async fn load_organization(id: String) -> Result<Option<Organization>, ServerFnError> {
     use crate::server::db::organizations;

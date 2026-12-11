@@ -164,6 +164,10 @@ fn render(contacts: &[Contact]) -> Result<Vec<u8>, String> {
             width: 28.0,
         },
         Column {
+            header: "Credentials",
+            width: 16.0,
+        },
+        Column {
             header: "Organization",
             width: 28.0,
         },
@@ -173,6 +177,10 @@ fn render(contacts: &[Contact]) -> Result<Vec<u8>, String> {
         },
         Column {
             header: "Email",
+            width: 30.0,
+        },
+        Column {
+            header: "Secondary email",
             width: 30.0,
         },
         Column {
@@ -214,9 +222,11 @@ fn render(contacts: &[Contact]) -> Result<Vec<u8>, String> {
         .map(|c| {
             vec![
                 c.full_name.clone(),
+                c.credentials.clone(),
                 c.organization.clone(),
                 c.title.clone(),
                 c.email.clone(),
+                c.secondary_email.clone(),
                 c.phone.clone(),
                 c.address.clone(),
                 c.website.clone(),

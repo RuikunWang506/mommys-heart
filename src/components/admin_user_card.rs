@@ -297,6 +297,9 @@ pub fn UserCard(
     let case_search_id = StoredValue::new(format!("case-search-{user_id}"));
     let case_results_id = StoredValue::new(format!("case-results-{user_id}"));
     let case_preset_id = StoredValue::new(format!("case-preset-{user_id}"));
+    // The search box and its result list. The list stays open while focus moves
+    // between the two, so pressing the list's scrollbar no longer closes it.
+    let case_picker_box = NodeRef::<leptos::html::Div>::new();
 
     Effect::new(move |_| {
         if !picker_open.get() {
@@ -529,6 +532,8 @@ pub fn UserCard(
             }
             .into_any();
         }
+        let at_limit =
+            items.len() as i64 >= crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT;
         let rows = items
             .into_iter()
             .enumerate()
@@ -581,9 +586,18 @@ pub fn UserCard(
                 id=case_results_id.get_value()
                 role="listbox"
                 aria-multiselectable="true"
+                tabindex="-1"
                 class="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900"
             >
                 {rows}
+                {at_limit.then(|| view! {
+                    <p class="border-t border-slate-800 px-3 py-2 text-xs text-slate-500">
+                        {format!(
+                            "Showing the first {} cases. Type a name or ID to find others.",
+                            crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT
+                        )}
+                    </p>
+                })}
             </div>
         }
         .into_any()
@@ -1209,7 +1223,23 @@ pub fn UserCard(
         let body = if editing.get() {
             let add_control = view! {
                 <div class="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,auto)_auto] sm:items-end">
-                    <div class="relative">
+                    <div
+                        class="relative"
+                        node_ref=case_picker_box
+                        on:focusout=move |event: leptos::ev::FocusEvent| {
+                            use leptos::wasm_bindgen::JsCast;
+                            let next = event
+                                .related_target()
+                                .and_then(|target| target.dyn_into::<leptos::web_sys::Node>().ok());
+                            let stays_inside = match (case_picker_box.get_untracked(), next) {
+                                (Some(picker), Some(next)) => picker.contains(Some(&next)),
+                                _ => false,
+                            };
+                            if !stays_inside {
+                                picker_open.set(false);
+                            }
+                        }
+                    >
                         <label
                             class="block text-xs font-medium text-slate-400"
                             for=case_search_id.get_value()
@@ -1232,10 +1262,13 @@ pub fn UserCard(
                             placeholder="Case name or ID — tick several"
                             prop:value=move || case_query.get()
                             on:focus=move |_| {
-                                picker_open.set(true);
-                                active_case_result.set(None);
+                                // Coming back from the list keeps it as it was
+                                // (same results, same scroll position).
+                                if !picker_open.get_untracked() {
+                                    picker_open.set(true);
+                                    active_case_result.set(None);
+                                }
                             }
-                            on:blur=move |_| picker_open.set(false)
                             on:input=move |event| {
                                 picker_open.set(true);
                                 active_case_result.set(None);
