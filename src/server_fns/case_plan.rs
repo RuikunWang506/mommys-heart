@@ -15,6 +15,12 @@ coded_enum!(TaskOutcome {
     NoLongerNeeded => ("no_longer_needed", "No longer needed"),
 });
 
+coded_enum!(PlanSource {
+    Staff => ("staff", "Added by staff"),
+    Note => ("note", "From a case note"),
+    AiPlan => ("ai_plan", "From the AI plan"),
+});
+
 coded_enum!(AttemptResult {
     CouldNotReach => ("could_not_reach", "Couldn't reach client"),
     LeftMessage => ("left_message", "Left a message"),
@@ -47,6 +53,8 @@ pub struct CasePlanAction {
     pub title: String,
     pub added_by_name: String,
     pub added_on: String,
+    pub source: PlanSource,
+    pub source_label: String,
     pub tasks: Vec<CaseTask>,
 }
 
@@ -77,6 +85,22 @@ pub async fn list_plan_assignees(case_id: String) -> Result<Vec<PlanAssignee>, S
     let user = require_user().await?;
     crate::server_fns::crm::require_staff(&user)?;
     require_cap(&user, &case_id, CaseCapability::EditCase).await?;
+    case_plan::assignees(&case_id)
+        .await
+        .map_err(ServerFnError::new)
+}
+
+#[server(prefix = "/api")]
+pub async fn list_note_follow_up_assignees(
+    case_id: String,
+) -> Result<Vec<PlanAssignee>, ServerFnError> {
+    use crate::server::db::case_plan;
+    use crate::server::permissions::{require_cap, require_user};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    crate::server_fns::crm::require_staff(&user)?;
+    require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
     case_plan::assignees(&case_id)
         .await
         .map_err(ServerFnError::new)

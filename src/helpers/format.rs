@@ -115,3 +115,33 @@ pub fn matter_label(case_name: &str, docket: &str) -> String {
         format!("{case_name} \u{b7} {}", docket.trim())
     }
 }
+
+pub fn clock_label(stamp: &str) -> String {
+    let Some(time) = stamp.get(11..16) else {
+        return String::new();
+    };
+    let hour = time.get(..2).and_then(|h| h.parse::<u32>().ok()).unwrap_or(0);
+    let minute = time.get(3..5).unwrap_or("00");
+    let suffix = if hour >= 12 { "PM" } else { "AM" };
+    let hour12 = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    format!("{hour12}:{minute} {suffix}")
+}
+
+pub fn long_date(stamp: &str) -> String {
+    match date_parts(stamp) {
+        Some((month, day, year)) => format!("{month} {day}, {year}"),
+        None => stamp.to_string(),
+    }
+}
+
+pub fn readable_stamp(stamp: &str) -> String {
+    let clock = clock_label(stamp);
+    if clock.is_empty() {
+        long_date(stamp)
+    } else {
+        format!("{}, {clock}", long_date(stamp))
+    }
+}

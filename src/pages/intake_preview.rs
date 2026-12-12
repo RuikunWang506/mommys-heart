@@ -205,6 +205,21 @@ fn describe(when: &ShowWhen, labels: &BTreeMap<&str, &str>) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join(", or "),
         ),
+        ShowWhen::All(conditions) => Some(
+            conditions
+                .iter()
+                .filter_map(|condition| describe(condition, labels))
+                .collect::<Vec<_>>()
+                .join(", and "),
+        ),
+        ShowWhen::AnyAnswered(keys) => Some(format!(
+            "any of {} is answered",
+            keys.iter().map(|key| name(key)).collect::<Vec<_>>().join(", ")
+        )),
+        ShowWhen::NoneAnswered(keys) => Some(format!(
+            "none of {} is answered",
+            keys.iter().map(|key| name(key)).collect::<Vec<_>>().join(", ")
+        )),
     }
 }
 
@@ -215,6 +230,7 @@ fn answer_kind(input: &QuestionnaireInput) -> String {
             format!("Pick one (Other lets you type): {}", options.join(" \u{00b7} "))
         }
         QuestionnaireInput::MultiSelect(options) => format!("Pick any: {}", options.join(" \u{00b7} ")),
+        QuestionnaireInput::Checkbox(label) => format!("Checkbox: {label}"),
         QuestionnaireInput::Text => "Short text".into(),
         QuestionnaireInput::TextArea => "Long text".into(),
         QuestionnaireInput::Date => "Date".into(),

@@ -10,7 +10,7 @@ use crate::pages::{
     },
     bulk_properties::BulkPropertiesPage,
     case_intake::CaseIntakePage,
-    case_notes::{CaseNoteDetailPage, NewCaseNotePage},
+    case_notes::CaseNotePage,
     case_signup::{CaseSignupDetailsPage, CaseSignupTermsPage},
     cases::{CaseHomePage, NewCasePage},
     contact_categories::ContactCategoriesPage,
@@ -143,8 +143,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/cases/new") view=NewCasePage />
                 <Route path=path!("/intake-preview") view=IntakePreviewPage />
                 <Route path=path!("/cases/:case_id/intake") view=CaseIntakePage />
-                <Route path=path!("/cases/:case_id/notes/new") view=NewCaseNotePage />
-                <Route path=path!("/cases/:case_id/notes/:note_id") view=CaseNoteDetailPage />
+                <Route path=path!("/cases/:case_id/notes/new") view=CaseNotePage />
+                <Route path=path!("/cases/:case_id/notes/:note_id") view=CaseNotePage />
                 <Route path=path!("/cases/:case_id/legal-memos/:memo_id") view=LegalMemoPage />
                 <Route path=path!("/contacts") view=ContactsPage />
                 <Route path=path!("/contacts/mail") view=ContactMailPage />

@@ -4,8 +4,25 @@
 use crate::helpers::visibility::Visibility;
 use crate::server::db::{audit, ids, now_stamp, pool};
 use crate::server_fns::case_plan::{
-    AttemptResult, CasePlanAction, CaseTask, PlanAssignee, TaskAttempt, TaskOutcome,
+    AttemptResult, CasePlanAction, CaseTask, PlanAssignee, PlanSource, TaskAttempt, TaskOutcome,
 };
+
+pub struct NewPlanTask {
+    pub assignee: PlanAssignee,
+    pub follow_up_on: String,
+}
+
+pub struct NewPlanAction<'a> {
+    pub case_id: &'a str,
+    pub title: &'a str,
+    pub source: PlanSource,
+    pub source_id: Option<&'a str>,
+    pub source_label: &'a str,
+    pub tasks: Vec<NewPlanTask>,
+    pub audit_text: String,
+    pub actor_user_id: &'a str,
+    pub actor: &'a str,
+}
 
 #[derive(sqlx::FromRow)]
 struct PlanRow {
@@ -13,6 +30,8 @@ struct PlanRow {
     title: String,
     added_by_name: String,
     added_on: String,
+    source_kind: String,
+    source_label: String,
     task_id: Option<String>,
     assignee_id: Option<String>,
     assignee_name: Option<String>,
@@ -35,6 +54,7 @@ pub async fn list(case_id: &str) -> Result<Vec<CasePlanAction>, sqlx::Error> {
     let rows = sqlx::query_as::<_, PlanRow>(
         "SELECT a.id AS action_id, a.title, a.added_by_name,
                 to_char(a.added_on, 'YYYY-MM-DD') AS added_on,
+                a.source_kind, a.source_label,
                 t.id AS task_id, t.assignee_id, t.assignee_name,
                 to_char(t.follow_up_on, 'YYYY-MM-DD') AS follow_up_on,
                 t.outcome, t.outcome_notes,
@@ -66,6 +86,8 @@ pub async fn list(case_id: &str) -> Result<Vec<CasePlanAction>, sqlx::Error> {
                 title: row.title,
                 added_by_name: row.added_by_name,
                 added_on: row.added_on,
+                source: PlanSource::from_slug(&row.source_kind).unwrap_or(PlanSource::Staff),
+                source_label: row.source_label,
                 tasks: Vec::new(),
             });
         }
@@ -126,44 +148,81 @@ pub async fn add_action(
     actor: &str,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool().begin().await?;
-    audit::set_actor_in_transaction(&mut tx, actor_user_id).await?;
-    let action_id = ids::next(&mut *tx, "pa").await?;
-    sqlx::query(
-        "INSERT INTO case_plan_actions (id, case_id, title, added_by_id, added_by_name, added_on)
-         VALUES ($1, $2, $3, $4, $5, $6::date)",
-    )
-    .bind(&action_id)
-    .bind(case_id)
-    .bind(title)
-    .bind(actor_user_id)
-    .bind(actor)
-    .bind(today())
-    .execute(&mut *tx)
-    .await?;
-    let task_id = ids::next(&mut *tx, "pt").await?;
-    sqlx::query(
-        "INSERT INTO case_tasks (id, action_id, assignee_id, assignee_name, follow_up_on)
-         VALUES ($1, $2, $3, $4, NULLIF($5, '')::date)",
-    )
-    .bind(&task_id)
-    .bind(&action_id)
-    .bind(&assignee.id)
-    .bind(&assignee.name)
-    .bind(follow_up_on)
-    .execute(&mut *tx)
-    .await?;
-    audit::record_in_transaction_with_visibility(
+    add_action_in(
         &mut tx,
-        audit::Entity::Case,
-        case_id,
-        actor,
-        "case plan",
-        "",
-        &format!("added \"{title}\", assigned to {}", assignee.name),
-        Visibility::VolunteerOnly,
+        NewPlanAction {
+            case_id,
+            title,
+            source: PlanSource::Staff,
+            source_id: None,
+            source_label: "",
+            tasks: vec![NewPlanTask {
+                assignee: assignee.clone(),
+                follow_up_on: follow_up_on.to_string(),
+            }],
+            audit_text: format!("added \"{title}\", assigned to {}", assignee.name),
+            actor_user_id,
+            actor,
+        },
     )
     .await?;
     tx.commit().await
+}
+
+pub async fn add_action_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    action: NewPlanAction<'_>,
+) -> Result<String, sqlx::Error> {
+    if action.tasks.is_empty() {
+        return Err(sqlx::Error::Protocol(
+            "Assign at least one task for this action.".into(),
+        ));
+    }
+    audit::set_actor_in_transaction(tx, action.actor_user_id).await?;
+    let action_id = ids::next(&mut **tx, "pa").await?;
+    sqlx::query(
+        "INSERT INTO case_plan_actions
+             (id, case_id, title, added_by_id, added_by_name, added_on,
+              source_kind, source_id, source_label)
+         VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9)",
+    )
+    .bind(&action_id)
+    .bind(action.case_id)
+    .bind(action.title)
+    .bind(action.actor_user_id)
+    .bind(action.actor)
+    .bind(today())
+    .bind(action.source.slug())
+    .bind(action.source_id)
+    .bind(action.source_label)
+    .execute(&mut **tx)
+    .await?;
+    for task in &action.tasks {
+        let task_id = ids::next(&mut **tx, "pt").await?;
+        sqlx::query(
+            "INSERT INTO case_tasks (id, action_id, assignee_id, assignee_name, follow_up_on)
+             VALUES ($1, $2, $3, $4, NULLIF($5, '')::date)",
+        )
+        .bind(&task_id)
+        .bind(&action_id)
+        .bind(&task.assignee.id)
+        .bind(&task.assignee.name)
+        .bind(&task.follow_up_on)
+        .execute(&mut **tx)
+        .await?;
+    }
+    audit::record_in_transaction_with_visibility(
+        tx,
+        audit::Entity::Case,
+        action.case_id,
+        action.actor,
+        "case plan",
+        "",
+        &action.audit_text,
+        Visibility::VolunteerOnly,
+    )
+    .await?;
+    Ok(action_id)
 }
 
 pub async fn task_owner(task_id: &str) -> Result<Option<TaskOwner>, sqlx::Error> {
@@ -222,7 +281,7 @@ pub async fn log_attempt(
         audit::Entity::Case,
         case_id,
         actor,
-        &format!("task: {title}"),
+        &format!("task: {}", title.audit_label()),
         "",
         &format!("attempt: {}, next try {next_try}", result.label()),
         Visibility::VolunteerOnly,
@@ -262,7 +321,7 @@ pub async fn record_outcome(
         audit::Entity::Case,
         case_id,
         actor,
-        &format!("task: {title}"),
+        &format!("task: {}", title.audit_label()),
         "Active",
         outcome.label(),
         Visibility::VolunteerOnly,
@@ -271,12 +330,28 @@ pub async fn record_outcome(
     tx.commit().await
 }
 
+#[derive(sqlx::FromRow)]
+struct OpenTask {
+    title: String,
+    source_kind: String,
+}
+
+impl OpenTask {
+    fn audit_label(&self) -> &str {
+        if self.source_kind == PlanSource::Note.slug() {
+            "a task from a case note"
+        } else {
+            &self.title
+        }
+    }
+}
+
 async fn lock_open_task(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     task_id: &str,
-) -> Result<String, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT a.title
+) -> Result<OpenTask, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.title, a.source_kind
          FROM case_tasks t JOIN case_plan_actions a ON a.id = t.action_id
          WHERE t.id = $1 AND t.outcome = '' FOR UPDATE OF t",
     )

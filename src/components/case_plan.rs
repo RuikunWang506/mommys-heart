@@ -89,11 +89,15 @@ pub fn CasePlanCard(case_id: String, can_edit: bool, can_note: bool) -> impl Int
         let mut open = Vec::new();
         let mut closed = Vec::new();
         for action in plan.get() {
-            let added = format!(
-                "Added by {}, {}",
-                action.added_by_name,
-                month_day(&action.added_on)
-            );
+            let added = if action.source_label.is_empty() {
+                format!(
+                    "Added by {}, {}",
+                    action.added_by_name,
+                    month_day(&action.added_on)
+                )
+            } else {
+                action.source_label.clone()
+            };
             for task in action.tasks {
                 let row = PlanRow {
                     title: action.title.clone(),

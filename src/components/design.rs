@@ -38,6 +38,7 @@ pub enum Icon {
     ArrowRight,
     Pencil,
     Info,
+    Bars,
 }
 
 pub fn icon(kind: Icon, class: &'static str) -> AnyView {
@@ -52,6 +53,7 @@ pub fn icon(kind: Icon, class: &'static str) -> AnyView {
         Icon::ArrowRight => view! { <path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path> }.into_any(),
         Icon::Pencil => view! { <path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M14 6l4 4"></path> }.into_any(),
         Icon::Info => view! { <circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7.5v.01"></path> }.into_any(),
+        Icon::Bars => view! { <rect x="3" y="10.5" width="4.5" height="10.5" rx="1.5" fill="currentColor"></rect><rect x="9.75" y="6" width="4.5" height="15" rx="1.5" fill="currentColor"></rect><rect x="17.25" y="3.75" width="3" height="16.5"></rect> }.into_any(),
     };
     view! {
         <svg

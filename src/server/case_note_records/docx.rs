@@ -5,6 +5,7 @@
 //! note always renders the same document.
 
 use crate::server::docx::{placeholder, Block};
+use crate::helpers::format::{long_date, readable_stamp};
 use crate::server_fns::case_notes::{CaseNoteDetail, CaseNoteState};
 
 pub use crate::server::docx::DOCX_MIME;
@@ -69,16 +70,17 @@ fn blocks_for(detail: &CaseNoteDetail, case_name: &str) -> Vec<Block> {
     ));
     out.push(Block::Field("Audience".into(), detail.audience.label().to_string()));
     out.push(Block::Field("Author".into(), role_line(detail)));
-    out.push(Block::Field("Created".into(), detail.created_at.clone()));
+    out.push(Block::Field("Created".into(), readable_stamp(&detail.created_at)));
     if !detail.finalized_at.is_empty() {
-        out.push(Block::Field("Finalized".into(), detail.finalized_at.clone()));
+        out.push(Block::Field("Finalized".into(), readable_stamp(&detail.finalized_at)));
     }
     if !detail.signature_name.is_empty() {
         out.push(Block::Field(
             "Typed signature".into(),
             format!(
                 "{} (signed {})",
-                detail.signature_name, detail.signature_signed_at
+                detail.signature_name,
+                readable_stamp(&detail.signature_signed_at)
             ),
         ));
     }
@@ -88,6 +90,13 @@ fn blocks_for(detail: &CaseNoteDetail, case_name: &str) -> Vec<Block> {
         out.push(Block::Spacer);
         out.push(Block::Heading("Note".to_string()));
         out.push(Block::Body(placeholder(&detail.legacy_body)));
+        push_addenda(&mut out, detail);
+        push_footer(&mut out, detail);
+        return out;
+    }
+
+    if detail.form_version >= 2 {
+        push_contact_note(&mut out, detail);
         push_addenda(&mut out, detail);
         push_footer(&mut out, detail);
         return out;
@@ -228,7 +237,7 @@ fn push_addenda(out: &mut Vec<Block>, detail: &CaseNoteDetail) {
         )));
         out.push(Block::Field(
             "Signed".into(),
-            format!("{} by {}", addendum.signed_at, addendum.author),
+            format!("{} by {}", readable_stamp(&addendum.signed_at), addendum.author),
         ));
         out.push(Block::Field("Reason".into(), placeholder(&addendum.reason)));
         out.push(Block::Field(
@@ -263,6 +272,63 @@ fn push_footer(out: &mut Vec<Block>, detail: &CaseNoteDetail) {
         detail.addenda.len(),
         if detail.addenda.len() == 1 { "um" } else { "a" }
     )));
+}
+
+fn push_contact_note(out: &mut Vec<Block>, detail: &CaseNoteDetail) {
+    let draft = &detail.draft;
+    out.push(Block::Spacer);
+    out.push(Block::Heading("The contact".to_string()));
+    out.push(Block::Field(
+        "Date and time".into(),
+        placeholder(&readable_stamp(
+            format!("{} {}", draft.activity_date, draft.start_time).trim(),
+        )),
+    ));
+    out.push(Block::Field(
+        "Duration".into(),
+        duration_label(detail.total_minutes),
+    ));
+    if !draft.delayed_entry_reason.is_empty() {
+        out.push(Block::Field(
+            "Reason for delayed entry".into(),
+            draft.delayed_entry_reason.clone(),
+        ));
+    }
+    out.push(Block::Field(
+        "Contact method".into(),
+        optional_label(draft.primary_interaction.map(|v| v.label())),
+    ));
+    out.push(Block::Field(
+        "Contact status".into(),
+        optional_label(draft.contact_status.map(|v| v.label())),
+    ));
+    out.push(Block::Field(
+        "Who took part".into(),
+        join_labels(draft.participants.iter().map(|v| v.label())),
+    ));
+    out.push(Block::Field(
+        "Purpose".into(),
+        join_labels(draft.service_areas.iter().map(|v| v.label())),
+    ));
+
+    out.push(Block::Spacer);
+    out.push(Block::Heading("What happened".to_string()));
+    out.push(Block::Body(placeholder(&draft.narrative)));
+
+    if !draft.follow_ups.is_empty() {
+        out.push(Block::Spacer);
+        out.push(Block::Heading("Follow-up".to_string()));
+        for follow_up in &draft.follow_ups {
+            out.push(Block::Field(
+                follow_up.title.clone(),
+                format!(
+                    "Assigned to {}, due {}. Added to the Approved case plan.",
+                    placeholder(&follow_up.assignee_name),
+                    placeholder(&long_date(&follow_up.due_on))
+                ),
+            ));
+        }
+    }
 }
 
 fn role_line(detail: &CaseNoteDetail) -> String {
