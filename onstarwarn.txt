@@ -1,0 +1,16 @@
+4:error[E0428]: the name `Folder` is defined multiple times
+15:error[E0428]: the name `Folder` is defined multiple times
+26:error[E0004]: non-exhaustive patterns: `&design::Icon::Folder` not covered
+42:warning: unreachable pattern
+53:error[E0004]: non-exhaustive patterns: `design::Icon::Folder` not covered
+74:error[E0004]: non-exhaustive patterns: `&ShowWhen::All(_)`, `&ShowWhen::AnyAnswered(_)` and `&ShowWhen::NoneAnswered(_)` not covered
+99:error[E0004]: non-exhaustive patterns: `&QuestionnaireInput::Checkbox(_)` not covered
+122:warning: `mommys-heart-app` (lib) generated 1 warning
+123:error: could not compile `mommys-heart-app` (lib) due to 5 previous errors; 1 warning emitted
+124:error[E0004]: non-exhaustive patterns: `&design::Icon::Folder` not covered
+140:warning: unreachable pattern
+151:error[E0004]: non-exhaustive patterns: `design::Icon::Folder` not covered
+172:error[E0004]: non-exhaustive patterns: `&ShowWhen::All(_)`, `&ShowWhen::AnyAnswered(_)` and `&ShowWhen::NoneAnswered(_)` not covered
+197:error[E0004]: non-exhaustive patterns: `&QuestionnaireInput::Checkbox(_)` not covered
+220:warning: `mommys-heart-app` (lib) generated 1 warning
+221:error: could not compile `mommys-heart-app` (lib) due to 5 previous errors; 1 warning emitted
