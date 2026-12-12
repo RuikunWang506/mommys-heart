@@ -20,6 +20,12 @@ for _ in range(3):
     if "/login" not in page.url: break
     page.wait_for_timeout(3000)
 
+def admin():
+    for _ in range(3):
+        login(page, "admin@mommysheart.org", "admin123")
+        if "/login" not in page.url: return
+        page.wait_for_timeout(3000)
+
 def tabs():
     page.goto(BASE + f"/cases?case={CASE}"); settle(page); page.wait_for_timeout(2500)
     names = page.get_by_role("tab").all_inner_texts()
