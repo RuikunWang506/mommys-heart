@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 
+use crate::components::design::{icon, Icon, StatusPill, Tone};
+use crate::components::questionnaire_draft::DraftSaver;
 use crate::helpers::case_questionnaires::{
     american_separator, answered_but_not_required, answers_for, followups_for_answers, is_complete,
-    required_followups, validate_answers, CaseQuestionnaire, QuestionnaireBlock,
+    required_followups, first_answer_error, open_markers, CaseQuestionnaire, OptionHelp, QuestionnaireBlock,
     QuestionnaireInput, QuestionnaireQuestion, GENERAL_QUESTIONNAIRE,
 };
 use crate::server_fns::case_properties::{self, CaseProperty};
@@ -23,7 +24,9 @@ pub fn CaseQuestionnaires(
     properties: Vec<CaseProperty>,
     can_complete: bool,
     on_saved: Callback<()>,
+    #[prop(optional)] markers: BTreeMap<String, String>,
 ) -> impl IntoView {
+    let markers = StoredValue::new(markers);
     let general_complete = is_complete(&properties, &GENERAL_QUESTIONNAIRE);
     let followups = required_followups(&properties);
     let active_followups = followups
@@ -47,6 +50,7 @@ pub fn CaseQuestionnaires(
                 &properties,
                 can_complete,
                 on_saved,
+                markers,
             )
         })
         .collect_view();
@@ -82,6 +86,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            markers,
         )
     };
 
@@ -94,6 +99,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            markers,
         ));
     }
     completed_views.extend(completed_followups.into_iter().map(|required| {
@@ -104,6 +110,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            markers,
         )
     }));
     // Answers whose trigger was later retracted. Shown read-only so the work
@@ -118,6 +125,7 @@ pub fn CaseQuestionnaires(
                 &properties,
                 false,
                 on_saved,
+                markers,
             )
         },
     ));
@@ -239,81 +247,43 @@ pub fn CaseIntakeTaskSummary(case_id: String, properties: Vec<CaseProperty>) -> 
     }
 }
 
-const AUTOSAVE_DELAY: Duration = Duration::from_millis(1500);
-const RETRY_DELAY: Duration = Duration::from_secs(5);
-
-#[derive(Clone, Copy)]
-struct DraftSaver {
-    case_id: StoredValue<String>,
-    slug: &'static str,
+pub(crate) fn prefill_from_signup(
+    case_sv: StoredValue<String>,
     answers: RwSignal<BTreeMap<String, String>>,
-    submitting: RwSignal<bool>,
-    generation: RwSignal<u32>,
-    saving: RwSignal<bool>,
-    dirty: RwSignal<bool>,
-    status: RwSignal<String>,
-}
-
-impl DraftSaver {
-    fn save(self, generation: u32, is_retry: bool) {
-        if self.generation.try_get_untracked() != Some(generation)
-            || self.saving.get_untracked()
-            || self.submitting.get_untracked()
-        {
-            return;
-        }
-        let Some(current) = self.answers.try_get_untracked() else {
+    ignore_next_change: RwSignal<bool>,
+    prefill_note: RwSignal<String>,
+) {
+    spawn_local(async move {
+        let signup = match case_properties::general_intake_prefill(case_sv.get_value()).await {
+            Ok(signup) => signup,
+            Err(e) => {
+                let _ = prefill_note.try_set(format!(
+                    "Could not load the client's signup details: {}",
+                    err_text(e)
+                ));
+                return;
+            }
+        };
+        let Some(mut values) = answers.try_get_untracked() else {
             return;
         };
-        self.saving.set(true);
-        self.status.set("Saving\u{2026}".to_string());
-        spawn_local(async move {
-            let result = case_properties::save_questionnaire_draft(
-                self.case_id.get_value(),
-                self.slug.to_string(),
-                current,
-            )
-            .await;
-            let _ = self.saving.try_set(false);
-            let latest = self.generation.try_get_untracked();
-            match result {
-                Ok(()) => {
-                    if latest == Some(generation) {
-                        let _ = self.dirty.try_set(false);
-                    }
-                    let _ = self.status.try_set("Saved".to_string());
-                }
-                Err(e) => {
-                    let _ = self.status.try_set(format!("Not saved: {}", err_text(e)));
-                    if !is_retry && latest == Some(generation) {
-                        set_timeout(move || self.save(generation, true), RETRY_DELAY);
-                    }
-                }
+        let mut filled_any = false;
+        for (key, value) in signup {
+            let entry = values.entry(key).or_default();
+            if entry.trim().is_empty() {
+                *entry = value;
+                filled_any = true;
             }
-            if let Some(latest) = latest {
-                if latest != generation {
-                    self.save(latest, false);
-                }
-            }
-        });
-    }
-
-    fn flush_on_leave(self) {
-        if self.dirty.try_get_untracked() != Some(true)
-            || self.submitting.try_get_untracked() != Some(false)
-        {
-            return;
         }
-        let (Some(answers), Some(case_id)) =
-            (self.answers.try_get_untracked(), self.case_id.try_get_value())
-        else {
-            return;
-        };
-        let slug = self.slug.to_string();
-        spawn_local(async move {
-            let _ = case_properties::save_questionnaire_draft(case_id, slug, answers).await;
-        });
-    }
+        if filled_any {
+            ignore_next_change.set(true);
+            prefill_note.set(
+                "Some answers were filled in from the client's signup. Check them before submitting."
+                    .to_string(),
+            );
+            answers.set(values);
+        }
+    });
 }
 
 fn questionnaire_card(
@@ -323,61 +293,57 @@ fn questionnaire_card(
     properties: &[CaseProperty],
     can_complete: bool,
     on_saved: Callback<()>,
+    markers: StoredValue<BTreeMap<String, String>>,
 ) -> AnyView {
     let complete = is_complete(properties, questionnaire);
     let answers = RwSignal::new(answers_for(properties, questionnaire));
+    let card_markers = StoredValue::new(if questionnaire.slug == GENERAL_QUESTIONNAIRE.slug {
+        answers.with_untracked(|values| {
+            markers.with_value(|marked| open_markers(questionnaire, values, marked))
+        })
+    } else {
+        BTreeMap::new()
+    });
+    let marked_summary = (complete && card_markers.with_value(|marked| !marked.is_empty())).then(|| {
+        let labels = answers.with_untracked(|values| questionnaire.visible_fields(values));
+        view! {
+            <div class="mt-2">
+                <p class="text-xs font-semibold text-slate-400">"Marked answers"</p>
+                <ul class="mt-1 flex flex-wrap gap-1.5">
+                    {labels
+                        .into_iter()
+                        .filter_map(|field| {
+                            card_markers
+                                .with_value(|marked| marked.get(&field.key).cloned())
+                                .map(|marker| view! {
+                                    <li class="max-w-full">
+                                        <span class=format!(
+                                            "inline-block max-w-full rounded-xl px-2 text-[12px] font-semibold leading-5 {}",
+                                            Tone::Sand.classes(),
+                                        )>
+                                            {format!("{}: {marker}", field.label)}
+                                        </span>
+                                    </li>
+                                })
+                        })
+                        .collect_view()}
+                </ul>
+            </div>
+        }
+    });
     let expanded = RwSignal::new(!complete);
     let pending = RwSignal::new(false);
     let error = RwSignal::new(String::new());
     let case_sv = StoredValue::new(case_id);
 
     let autosaves = !complete && can_complete;
-    let draft = DraftSaver {
-        case_id: case_sv,
-        slug: questionnaire.slug,
-        answers,
-        submitting: pending,
-        generation: RwSignal::new(0),
-        saving: RwSignal::new(false),
-        dirty: RwSignal::new(false),
-        status: RwSignal::new(String::new()),
-    };
+    let draft = DraftSaver::new(case_sv, questionnaire.slug, answers, pending);
     let ignore_next_change = RwSignal::new(false);
     let prefill_note = RwSignal::new(String::new());
     let nothing_saved_yet = answers.with_untracked(|values| values.is_empty());
 
     if autosaves && nothing_saved_yet && questionnaire.slug == GENERAL_QUESTIONNAIRE.slug {
-        spawn_local(async move {
-            let signup = match case_properties::general_intake_prefill(case_sv.get_value()).await {
-                Ok(signup) => signup,
-                Err(e) => {
-                    let _ = prefill_note.try_set(format!(
-                        "Could not load the client's signup details: {}",
-                        err_text(e)
-                    ));
-                    return;
-                }
-            };
-            let Some(mut values) = answers.try_get_untracked() else {
-                return;
-            };
-            let mut filled_any = false;
-            for (key, value) in signup {
-                let entry = values.entry(key).or_default();
-                if entry.trim().is_empty() {
-                    *entry = value;
-                    filled_any = true;
-                }
-            }
-            if filled_any {
-                ignore_next_change.set(true);
-                prefill_note.set(
-                    "Some answers were filled in from the client's signup. Check them before submitting."
-                        .to_string(),
-                );
-                answers.set(values);
-            }
-        });
+        prefill_from_signup(case_sv, answers, ignore_next_change, prefill_note);
     }
 
     if autosaves {
@@ -402,10 +368,7 @@ fn questionnaire_card(
             ignore_next_change.set(false);
             return;
         }
-        draft.dirty.set(true);
-        draft.generation.update(|value| *value += 1);
-        let generation = draft.generation.get_untracked();
-        set_timeout(move || draft.save(generation, false), AUTOSAVE_DELAY);
+        draft.schedule();
     });
 
     let save = move || {
@@ -413,7 +376,11 @@ fn questionnaire_card(
             return;
         }
         let submitted = answers.get_untracked();
-        if let Err(message) = validate_answers(questionnaire, &submitted) {
+        if let Err(message) = markers.with_value(|marked| {
+            let none = BTreeMap::new();
+            let marked = if questionnaire.slug == GENERAL_QUESTIONNAIRE.slug { marked } else { &none };
+            first_answer_error(questionnaire, &submitted, marked)
+        }) {
             error.set(message);
             return;
         }
@@ -451,7 +418,7 @@ fn questionnaire_card(
         .iter()
         .map(|block| {
             let block = *block;
-            let rendered = block_view(block, answers);
+            let rendered = block_view(block, answers, card_markers);
             let hidden = move || {
                 if answers.with(|values| block.show_when.holds(values)) {
                     ""
@@ -499,7 +466,7 @@ fn questionnaire_card(
     view! {
         <article class="rounded-lg border border-slate-800 bg-slate-950 p-4">
             <div class="flex items-start justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                         <h3 class="text-sm font-semibold text-slate-100">{questionnaire.title}</h3>
                         <span class=if complete {
@@ -511,6 +478,7 @@ fn questionnaire_card(
                         </span>
                     </div>
                     <p class="mt-1 text-xs text-slate-400">{questionnaire.description}</p>
+                    {marked_summary}
                     {reason.map(|text| view! {
                         <p class="mt-2 text-xs font-medium text-amber-300">{text}</p>
                     })}
@@ -532,6 +500,8 @@ fn questionnaire_card(
             </div>
 
             <form
+                novalidate=questionnaire.slug == GENERAL_QUESTIONNAIRE.slug
+                    && markers.with_value(|marked| !marked.is_empty())
                 class=move || {
                     if expanded.get() && can_complete {
                         "mt-4 space-y-4 border-t border-slate-800 pt-4"
@@ -585,6 +555,7 @@ fn questionnaire_card(
 fn block_view(
     block: QuestionnaireBlock,
     answers: RwSignal<BTreeMap<String, String>>,
+    markers: StoredValue<BTreeMap<String, String>>,
 ) -> AnyView {
     let questions = block
         .questions
@@ -592,7 +563,7 @@ fn block_view(
         .map(|question| {
             let question = *question;
             let control =
-                question_control(question.key.to_string(), question.label.to_string(), question, answers);
+                question_control(question.key.to_string(), question.label.to_string(), question, answers, markers);
             let hidden = move || {
                 if answers.with(|values| question.show_when.holds(values)) {
                     ""
@@ -634,6 +605,7 @@ fn block_view(
                                             repeat.field_label(index, &field),
                                             field,
                                             answers,
+                                            markers,
                                         );
                                         let hidden = move || {
                                             if answers
@@ -678,6 +650,8 @@ fn DirectoryLookup(
     question: QuestionnaireQuestion,
     answers: RwSignal<BTreeMap<String, String>>,
     organizations: bool,
+    #[prop(default = None)] labelled_by: Option<String>,
+    #[prop(optional, into)] invalid: MaybeProp<bool>,
 ) -> impl IntoView {
     let key = StoredValue::new(storage_key);
     let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
@@ -730,6 +704,8 @@ fn DirectoryLookup(
             <input
                 class=INPUT_CLASS
                 required=required_now
+                aria-labelledby=labelled_by
+                aria-invalid=move || invalid.get().unwrap_or(false).then_some("true")
                 prop:value=answer
                 on:focus=move |_| open.set(true)
                 on:blur=move |_| open.set(false)
@@ -789,8 +765,14 @@ fn MultiSelectControl(
     storage_key: String,
     options: &'static [&'static str],
     answers: RwSignal<BTreeMap<String, String>>,
+    #[prop(default = None)] labelled_by: Option<String>,
+    #[prop(default = None)] error_id: Option<String>,
+    #[prop(optional, into)] invalid: MaybeProp<bool>,
+    #[prop(default = &[])] option_help: &'static [OptionHelp],
 ) -> impl IntoView {
     let key = StoredValue::new(storage_key);
+    let error_id = StoredValue::new(error_id);
+    let is_invalid = move || invalid.get().unwrap_or(false);
     let selected = move || {
         answers.with(|values| {
             values
@@ -816,20 +798,83 @@ fn MultiSelectControl(
         });
     };
 
+    let checkbox = move |option: &'static str, class: &'static str| {
+        view! {
+            <input
+                type="checkbox"
+                class=class
+                aria-invalid=move || is_invalid().then_some("true")
+                aria-describedby=move || is_invalid().then(|| error_id.get_value()).flatten()
+                prop:checked=move || selected().iter().any(|value| value == option)
+                on:change=move |event| toggle(option, event_target_checked(&event))
+            />
+        }
+    };
+
+    if !option_help.is_empty() {
+        let helped = |option: &str| option_help.iter().find(|help| help.option == option);
+        return view! {
+            <div class="mt-1 flex flex-col gap-2.5" role="group" aria-labelledby=labelled_by>
+                <ul class="grid gap-2.5 sm:grid-cols-2">
+                    {options
+                        .iter()
+                        .filter_map(|option| helped(option))
+                        .map(|help| {
+                            let option = help.option;
+                            let on = move || selected().iter().any(|value| value == option);
+                            view! {
+                                <li>
+                                    <label class=move || {
+                                        if on() {
+                                            "flex min-h-11 items-start gap-3 rounded-[14px] border border-peach-300 bg-peach-100 px-4 py-3.5"
+                                        } else {
+                                            "flex min-h-11 items-start gap-3 rounded-[14px] border border-slate-700 bg-white px-4 py-3.5"
+                                        }
+                                    }>
+                                        {checkbox(option, "mt-px h-[22px] w-[22px] flex-none accent-primary-600")}
+                                        <span>
+                                            <span class="block font-bold">{option}</span>
+                                            <span class="block text-[13.5px] text-slate-500">{help.description}</span>
+                                            {help.note.map(|note| view! {
+                                                <span class="mt-1.5 flex items-start gap-1.5 rounded-lg border border-caution-300 bg-caution-50 px-2.5 py-2 text-[13.5px] text-caution-700">
+                                                    {icon(Icon::Info, "mt-0.5 h-4 w-4 flex-none")}
+                                                    <span>{note}</span>
+                                                </span>
+                                            })}
+                                        </span>
+                                    </label>
+                                </li>
+                            }
+                        })
+                        .collect_view()}
+                </ul>
+                {options
+                    .iter()
+                    .filter(|option| helped(option).is_none())
+                    .map(|option| {
+                        let option = *option;
+                        view! {
+                            <label class="flex items-center gap-2.5">
+                                {checkbox(option, "h-5 w-5 flex-none accent-primary-600")}
+                                {option}
+                            </label>
+                        }
+                    })
+                    .collect_view()}
+            </div>
+        }
+        .into_any();
+    }
+
     view! {
-        <div class="mt-1 grid gap-1.5 sm:grid-cols-2">
+        <div class="mt-1 grid gap-1.5 sm:grid-cols-2" role="group" aria-labelledby=labelled_by>
             {options
                 .iter()
                 .map(|option| {
                     let option = *option;
                     view! {
                         <label class="flex items-center gap-2 text-sm text-slate-300">
-                            <input
-                                type="checkbox"
-                                class="h-4 w-4 rounded border-slate-700 bg-slate-950 text-primary-500"
-                                prop:checked=move || selected().iter().any(|value| value == option)
-                                on:change=move |event| toggle(option, event_target_checked(&event))
-                            />
+                            {checkbox(option, "h-4 w-4 rounded border-slate-700 bg-slate-950 text-primary-500")}
                             {option}
                         </label>
                     }
@@ -837,6 +882,7 @@ fn MultiSelectControl(
                 .collect_view()}
         </div>
     }
+    .into_any()
 }
 
 /// A dropdown that reveals a free-text box when "Other" (or an unlisted stored
@@ -847,6 +893,8 @@ fn SelectOtherControl(
     options: &'static [&'static str],
     question: QuestionnaireQuestion,
     answers: RwSignal<BTreeMap<String, String>>,
+    #[prop(default = None)] labelled_by: Option<String>,
+    #[prop(optional, into)] invalid: MaybeProp<bool>,
 ) -> impl IntoView {
     let key = StoredValue::new(storage_key);
     let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
@@ -870,6 +918,8 @@ fn SelectOtherControl(
             <select
                 class=INPUT_CLASS
                 required=required_now
+                aria-labelledby=labelled_by
+                aria-invalid=move || invalid.get().unwrap_or(false).then_some("true")
                 on:change=move |event| {
                     let value = event_target_value(&event);
                     if value == "Other" {
@@ -904,6 +954,27 @@ fn SelectOtherControl(
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct ControlAttrs {
+    pub labelled_by: Option<String>,
+    pub error_id: Option<String>,
+    pub invalid: Signal<bool>,
+    pub chips: bool,
+    pub placeholder: &'static str,
+}
+
+impl ControlAttrs {
+    fn plain() -> Self {
+        Self {
+            labelled_by: None,
+            error_id: None,
+            invalid: Signal::stored(false),
+            chips: false,
+            placeholder: "Select an answer",
+        }
+    }
+}
+
 /// One labelled question. `storage_key` is the question's key, or the indexed
 /// key when the question is a field of a repeat group.
 fn question_control(
@@ -911,6 +982,48 @@ fn question_control(
     label: String,
     question: QuestionnaireQuestion,
     answers: RwSignal<BTreeMap<String, String>>,
+    markers: StoredValue<BTreeMap<String, String>>,
+) -> AnyView {
+    let key = StoredValue::new(storage_key.clone());
+    let marker = move || {
+        let blank = answers.with(|values| {
+            values
+                .get(&key.get_value())
+                .is_none_or(|value| value.trim().is_empty())
+        });
+        markers
+            .with_value(|marked| marked.get(&key.get_value()).cloned())
+            .filter(|_| blank)
+    };
+    let control = answer_control(storage_key, question, answers, ControlAttrs::plain());
+    view! {
+        <div>
+            <label class="block text-sm font-medium text-slate-300">
+                {label}
+                {if question.required {
+                    view! { <span class="text-rose-400" aria-hidden="true">" *"</span> }.into_any()
+                } else {
+                    view! { <span class="font-normal text-slate-500">" (optional)"</span> }.into_any()
+                }}
+                {move || marker().map(|marker| view! {
+                    " "
+                    <StatusPill label=marker tone=Tone::Sand small=true />
+                })}
+            </label>
+            {question.help.map(|text| view! {
+                <p class="mt-0.5 text-xs text-slate-500">{text}</p>
+            })}
+            {control}
+        </div>
+    }
+    .into_any()
+}
+
+pub(crate) fn answer_control(
+    storage_key: String,
+    question: QuestionnaireQuestion,
+    answers: RwSignal<BTreeMap<String, String>>,
+    attrs: ControlAttrs,
 ) -> AnyView {
     let key = StoredValue::new(storage_key.clone());
     let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
@@ -924,28 +1037,109 @@ fn question_control(
     // so a hidden-but-required field silently blocks the whole questionnaire.
     let required_now =
         move || question.required && answers.with(|values| question.show_when.holds(values));
-
-    let text_input = move |kind: &'static str| {
-        view! {
-            <input
-                type=kind
-                class=INPUT_CLASS
-                required=required_now
-                prop:value=answer
-                on:input=move |event| set_answer(event_target_value(&event))
-            />
+    let ControlAttrs {
+        labelled_by,
+        error_id,
+        invalid,
+        chips,
+        placeholder,
+    } = attrs;
+    let aria_invalid = move || invalid.get().then_some("true");
+    let described_by = StoredValue::new(error_id);
+    let aria_described = move || {
+        if invalid.get() {
+            described_by.get_value()
+        } else {
+            None
         }
-        .into_any()
     };
 
-    let control = match question.input {
+    let text_input = {
+        let labelled_by = labelled_by.clone();
+        move |kind: &'static str| {
+            view! {
+                <input
+                    type=kind
+                    class=INPUT_CLASS
+                    required=required_now
+                    aria-labelledby=labelled_by.clone()
+                    aria-invalid=aria_invalid
+                    aria-describedby=aria_described
+                    prop:value=answer
+                    on:input=move |event| set_answer(event_target_value(&event))
+                />
+            }
+            .into_any()
+        }
+    };
+
+    match question.input {
+        QuestionnaireInput::Select(options) if chips => view! {
+            <div class="flex flex-wrap gap-2">
+                {options
+                    .iter()
+                    .map(|option| {
+                        let option = *option;
+                        let name = key.get_value();
+                        let on = move || answer() == option;
+                        view! {
+                            <label class=move || {
+                                if on() {
+                                    "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-peach-300 bg-peach-100 px-3.5 text-sm font-semibold text-peach-900"
+                                } else {
+                                    "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-sand-500 bg-white px-3.5 text-sm font-semibold text-ink-600 hover:bg-sand-100"
+                                }
+                            }>
+                                <input
+                                    type="radio"
+                                    name=name
+                                    value=option
+                                    class="h-4 w-4 accent-primary-600"
+                                    aria-invalid=aria_invalid
+                                    aria-describedby=aria_described
+                                    prop:checked=on
+                                    on:change=move |_| set_answer(option.to_string())
+                                />
+                                {option}
+                            </label>
+                        }
+                    })
+                    .collect_view()}
+                <Show when=move || !answer().is_empty()>
+                    <button
+                        type="button"
+                        class="min-h-10 px-1.5 text-[13.5px] font-semibold text-primary-700 underline underline-offset-2 hover:text-primary-800"
+                        aria-label=format!("Clear the answer to {}", question.label)
+                        on:click=move |event| {
+                            use leptos::wasm_bindgen::JsCast;
+                            let first_radio = event
+                                .current_target()
+                                .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+                                .and_then(|button| button.parent_element())
+                                .and_then(|group| group.query_selector("input[type=radio]").ok().flatten())
+                                .and_then(|radio| radio.dyn_into::<leptos::web_sys::HtmlElement>().ok());
+                            set_answer(String::new());
+                            if let Some(radio) = first_radio {
+                                let _ = radio.focus();
+                            }
+                        }
+                    >
+                        "Clear"
+                    </button>
+                </Show>
+            </div>
+        }
+        .into_any(),
         QuestionnaireInput::Select(options) => view! {
             <select
                 class=INPUT_CLASS
                 required=required_now
+                aria-labelledby=labelled_by.clone()
+                aria-invalid=aria_invalid
+                aria-describedby=aria_described
                 on:change=move |event| set_answer(event_target_value(&event))
             >
-                <option value="">"Select an answer"</option>
+                <option value="">{placeholder}</option>
                 {options
                     .iter()
                     .map(|option| {
@@ -964,11 +1158,36 @@ fn question_control(
                 options=options
                 question=question
                 answers=answers
+                labelled_by=labelled_by.clone()
+                invalid=invalid
             />
         }
         .into_any(),
         QuestionnaireInput::MultiSelect(options) => view! {
-            <MultiSelectControl storage_key=storage_key.clone() options=options answers=answers />
+            <MultiSelectControl
+                storage_key=storage_key.clone()
+                options=options
+                answers=answers
+                labelled_by=labelled_by.clone()
+                error_id=described_by.get_value()
+                invalid=invalid
+                option_help=question.option_help
+            />
+        }
+        .into_any(),
+        QuestionnaireInput::Checkbox(text) => view! {
+            <label class="flex items-center gap-2 text-sm">
+                <input
+                    type="checkbox"
+                    class="h-[18px] w-[18px] accent-primary-600"
+                    aria-describedby=aria_described
+                    prop:checked=move || answer() == "Yes"
+                    on:change=move |event| {
+                        set_answer(if event_target_checked(&event) { "Yes" } else { "No" }.to_string())
+                    }
+                />
+                {text}
+            </label>
         }
         .into_any(),
         QuestionnaireInput::Text => text_input("text"),
@@ -981,6 +1200,9 @@ fn question_control(
                 min="0"
                 class=INPUT_CLASS
                 required=required_now
+                aria-labelledby=labelled_by.clone()
+                aria-invalid=aria_invalid
+                aria-describedby=aria_described
                 prop:value=answer
                 on:input=move |event| set_answer(event_target_value(&event))
             />
@@ -993,6 +1215,9 @@ fn question_control(
                 placeholder="0.00"
                 class=INPUT_CLASS
                 required=required_now
+                aria-labelledby=labelled_by.clone()
+                aria-invalid=aria_invalid
+                aria-describedby=aria_described
                 prop:value=answer
                 on:input=move |event| set_answer(event_target_value(&event))
             />
@@ -1004,6 +1229,8 @@ fn question_control(
                 question=question
                 answers=answers
                 organizations=true
+                labelled_by=labelled_by.clone()
+                invalid=invalid
             />
         }
         .into_any(),
@@ -1013,6 +1240,8 @@ fn question_control(
                 question=question
                 answers=answers
                 organizations=false
+                labelled_by=labelled_by.clone()
+                invalid=invalid
             />
         }
         .into_any(),
@@ -1021,28 +1250,13 @@ fn question_control(
                 class=INPUT_CLASS
                 rows="3"
                 required=required_now
+                aria-labelledby=labelled_by.clone()
+                aria-invalid=aria_invalid
+                aria-describedby=aria_described
                 prop:value=answer
                 on:input=move |event| set_answer(event_target_value(&event))
             ></textarea>
         }
         .into_any(),
-    };
-
-    view! {
-        <div>
-            <label class="block text-sm font-medium text-slate-300">
-                {label}
-                {if question.required {
-                    view! { <span class="text-rose-400" aria-hidden="true">" *"</span> }.into_any()
-                } else {
-                    view! { <span class="font-normal text-slate-500">" (optional)"</span> }.into_any()
-                }}
-            </label>
-            {question.help.map(|text| view! {
-                <p class="mt-0.5 text-xs text-slate-500">{text}</p>
-            })}
-            {control}
-        </div>
     }
-    .into_any()
 }

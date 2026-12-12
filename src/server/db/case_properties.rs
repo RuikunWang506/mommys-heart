@@ -20,6 +20,14 @@ pub async fn get_case_properties(
     case_id: &str,
     include_volunteer_only: bool,
 ) -> Result<Vec<CaseProperty>, sqlx::Error> {
+    get_case_properties_with(pool(), case_id, include_volunteer_only).await
+}
+
+pub async fn get_case_properties_with<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    case_id: &str,
+    include_volunteer_only: bool,
+) -> Result<Vec<CaseProperty>, sqlx::Error> {
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT key, value, section, visibility FROM case_properties
          WHERE case_id = $1 AND ($2 OR visibility <> $3)
@@ -28,7 +36,7 @@ pub async fn get_case_properties(
     .bind(case_id)
     .bind(include_volunteer_only)
     .bind(Visibility::VolunteerOnly.slug())
-    .fetch_all(pool())
+    .fetch_all(executor)
     .await?;
 
     Ok(rows
@@ -160,7 +168,12 @@ pub async fn replace(
         .map(|p| CaseProperty { visibility, ..p })
         .collect();
 
-    let existing = get_at(case_id, visibility).await?;
+    let mut tx = pool().begin().await?;
+    sqlx::query("SELECT id FROM cases WHERE id = $1 FOR UPDATE")
+        .bind(case_id)
+        .execute(&mut *tx)
+        .await?;
+    let existing = get_at(&mut *tx, case_id, visibility).await?;
     let mut replacement = cleaned;
     replacement.extend(
         existing
@@ -170,7 +183,6 @@ pub async fn replace(
     );
     let changed = existing != replacement;
 
-    let mut tx = pool().begin().await?;
     sqlx::query("DELETE FROM case_properties WHERE case_id = $1 AND visibility = $2")
         .bind(case_id)
         .bind(visibility.slug())
@@ -198,14 +210,18 @@ pub async fn replace(
 }
 
 /// The properties a case holds at one visibility, in display order.
-async fn get_at(case_id: &str, visibility: Visibility) -> Result<Vec<CaseProperty>, sqlx::Error> {
+async fn get_at<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    case_id: &str,
+    visibility: Visibility,
+) -> Result<Vec<CaseProperty>, sqlx::Error> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT key, value, section FROM case_properties
          WHERE case_id = $1 AND visibility = $2 ORDER BY ord ASC",
     )
     .bind(case_id)
     .bind(visibility.slug())
-    .fetch_all(pool())
+    .fetch_all(executor)
     .await?;
 
     Ok(rows
@@ -226,6 +242,13 @@ pub enum SectionWrite<'a> {
 
 const DRAFT_AUDIT_EVENT: &str = "questionnaire draft saved";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SectionOutcome {
+    Refused,
+    Unchanged,
+    Written,
+}
+
 /// Replace one section while preserving every other property at this
 /// visibility. The complete list is rewritten to keep display ordering stable.
 pub async fn replace_section(
@@ -236,6 +259,24 @@ pub async fn replace_section(
     actor: &str,
     write: SectionWrite<'_>,
 ) -> Result<bool, sqlx::Error> {
+    let mut tx = pool().begin().await?;
+    let outcome =
+        replace_section_in(&mut tx, case_id, visibility, section, properties, &write).await?;
+    tx.commit().await?;
+    if outcome == SectionOutcome::Written {
+        record_section_write(case_id, visibility, section, actor, &write).await?;
+    }
+    Ok(outcome != SectionOutcome::Refused)
+}
+
+pub async fn replace_section_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    case_id: &str,
+    visibility: Visibility,
+    section: &str,
+    properties: Vec<CaseProperty>,
+    write: &SectionWrite<'_>,
+) -> Result<SectionOutcome, sqlx::Error> {
     let cleaned = clean(properties)
         .into_iter()
         .map(|property| CaseProperty {
@@ -244,10 +285,9 @@ pub async fn replace_section(
             ..property
         })
         .collect::<Vec<_>>();
-    let mut tx = pool().begin().await?;
     sqlx::query("SELECT id FROM cases WHERE id = $1 FOR UPDATE")
         .bind(case_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT key, value, section FROM case_properties
@@ -255,7 +295,7 @@ pub async fn replace_section(
     )
     .bind(case_id)
     .bind(visibility.slug())
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     let existing = rows
         .into_iter()
@@ -276,12 +316,10 @@ pub async fn replace_section(
             .iter()
             .any(|property| property.key == crate::helpers::case_questionnaires::COMPLETED_KEY)
     {
-        tx.commit().await?;
-        return Ok(false);
+        return Ok(SectionOutcome::Refused);
     }
     if current == cleaned {
-        tx.commit().await?;
-        return Ok(true);
+        return Ok(SectionOutcome::Unchanged);
     }
 
     let mut replacement = Vec::with_capacity(existing.len() - current.len() + cleaned.len());
@@ -303,14 +341,97 @@ pub async fn replace_section(
     sqlx::query("DELETE FROM case_properties WHERE case_id = $1 AND visibility = $2")
         .bind(case_id)
         .bind(visibility.slug())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let mut ordering = Ordering::default();
     for property in &replacement {
-        insert(&mut tx, case_id, &mut ordering, property).await?;
+        insert(tx, case_id, &mut ordering, property).await?;
     }
-    tx.commit().await?;
+    Ok(SectionOutcome::Written)
+}
 
+pub async fn fill_blank_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    case_id: &str,
+    visibility: Visibility,
+    section: &str,
+    values: &[(&str, String)],
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let mut filled = Vec::new();
+    for (key, value) in values {
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let updated = sqlx::query(
+            "UPDATE case_properties SET value = $5
+             WHERE case_id = $1 AND visibility = $2 AND section = $3 AND key = $4
+               AND btrim(value) = ''
+               AND ord = (SELECT MIN(ord) FROM case_properties
+                          WHERE case_id = $1 AND visibility = $2 AND section = $3 AND key = $4)",
+        )
+        .bind(case_id)
+        .bind(visibility.slug())
+        .bind(section)
+        .bind(key)
+        .bind(value)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+        let inserted = if updated == 0 {
+            sqlx::query(
+                "INSERT INTO case_properties (case_id, ord, key, value, section, visibility)
+                 SELECT $1, COALESCE(MAX(ord) + 1, 0), $3, $4, $5, $2
+                 FROM case_properties WHERE case_id = $1 AND visibility = $2
+                 HAVING NOT bool_or(section = $5 AND key = $3) OR COUNT(*) = 0",
+            )
+            .bind(case_id)
+            .bind(visibility.slug())
+            .bind(key)
+            .bind(value)
+            .bind(section)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected()
+        } else {
+            0
+        };
+        if updated == 1 || inserted == 1 {
+            filled.push((key.to_string(), value.to_string()));
+        }
+    }
+    Ok(filled)
+}
+
+pub async fn record_filled(
+    case_id: &str,
+    visibility: Visibility,
+    actor: &str,
+    filled: &[(String, String)],
+) -> Result<(), sqlx::Error> {
+    for (key, value) in filled {
+        audit::record_with_visibility(
+            pool(),
+            audit::Entity::Case,
+            case_id,
+            actor,
+            key,
+            "",
+            value,
+            visibility,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn record_section_write(
+    case_id: &str,
+    visibility: Visibility,
+    section: &str,
+    actor: &str,
+    write: &SectionWrite<'_>,
+) -> Result<(), sqlx::Error> {
     match write {
         SectionWrite::Submit { audit_event } => {
             audit::record(pool(), audit::Entity::Case, case_id, actor, section, "", audit_event)
@@ -345,5 +466,5 @@ pub async fn replace_section(
             }
         }
     }
-    Ok(true)
+    Ok(())
 }

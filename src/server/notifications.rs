@@ -457,6 +457,50 @@ pub fn notify_case_signup(client_name: String, client_email: String, case_name: 
     });
 }
 
+pub fn notify_intake_sent(
+    case_id: String,
+    actor_id: String,
+    actor_name: String,
+    detail: String,
+    flags: crate::helpers::case_questionnaires::IntakeFlags,
+) {
+    let Some(cfg) = configured_email() else {
+        return;
+    };
+    tokio::spawn(async move {
+        let mut triage = match settings::recipients_for_intake_triage(&case_id, &actor_id).await {
+            Ok(recipients) => recipients,
+            Err(error) => {
+                tracing::warn!("intake triage recipient lookup failed for {case_id}: {error}");
+                Vec::new()
+            }
+        };
+        triage.retain(|recipient| recipient.settings.wants(NotificationKind::AdminRequests));
+        let mut staff = match settings::recipients_for_case(&case_id, &actor_id, true).await {
+            Ok(recipients) => recipients,
+            Err(error) => {
+                tracing::warn!("intake sent recipient lookup failed for {case_id}: {error}");
+                Vec::new()
+            }
+        };
+        staff.retain(|recipient| {
+            recipient.settings.wants(NotificationKind::CaseData)
+                && !triage.iter().any(|other| other.email.eq_ignore_ascii_case(&recipient.email))
+        });
+        let brand = Brand::from_env();
+        if !triage.is_empty() {
+            let email = templates::intake_ready_for_triage(&brand, &case_id, flags);
+            dispatch(&cfg, triage, &email, "Intake triage notification").await;
+        }
+        if !staff.is_empty() {
+            let case = case_name(&case_id).await;
+            let email =
+                templates::case_event(&brand, NotificationKind::CaseData, &case, &actor_name, &detail);
+            dispatch(&cfg, staff, &email, "Case notification").await;
+        }
+    });
+}
+
 /// Spawn the background task that mails the admin activity digest, once a day
 /// ([`ADMIN_ACTIVITY_DIGEST_INTERVAL`]).
 ///
