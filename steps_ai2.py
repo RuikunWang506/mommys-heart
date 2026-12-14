@@ -144,7 +144,7 @@ def wait_done():
     log("status: " + st)
 
 def last_requests(n=2):
-    files = sorted(glob.glob("/tmp/uo/ai_requests/*.json"))[-n:]
+    files = sorted(glob.glob("/tmp/uo/ai_requests/*.json"), key=os.path.getmtime)[-n:]
     out = {}
     for f in files:
         body = json.load(open(f))
