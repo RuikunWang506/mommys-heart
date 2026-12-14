@@ -883,7 +883,7 @@ impl AiOverview {
                 .as_ref()
                 .is_some_and(|p| p.summary_id == summary.id);
             let text = if with_plan {
-                "AI summary and plan generated"
+                "AI summary and next steps generated"
             } else {
                 "AI summary generated"
             };

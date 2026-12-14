@@ -18,6 +18,7 @@ pub mod new_case_folders;
 pub mod new_crm_fields;
 pub mod sections;
 pub mod terms;
+pub mod us_states;
 pub mod visibility;
 pub mod volunteer_details;
 pub mod volunteer_terms;

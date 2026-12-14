@@ -208,6 +208,27 @@ struct ParaAcc {
 /// A parsed table: rows of cell texts.
 type Table = Vec<Vec<String>>;
 
+/// The plain text of a `.docx` file held in memory: paragraphs, then table rows.
+pub fn text_from_docx_bytes(bytes: &[u8]) -> Result<String, String> {
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("read zip: {e}"))?;
+    let mut doc = archive
+        .by_name("word/document.xml")
+        .map_err(|e| format!("no word/document.xml: {e}"))?;
+    let mut xml = String::new();
+    doc.read_to_string(&mut xml)
+        .map_err(|e| format!("read document.xml: {e}"))?;
+    let (paras, tables) = parse_document_xml(&xml)?;
+    let mut lines: Vec<String> = paras
+        .into_iter()
+        .map(|p| p.text.trim().to_string())
+        .collect();
+    for table in tables {
+        lines.extend(table.into_iter().map(|row| row.join(" | ")));
+    }
+    Ok(lines.join("\n"))
+}
+
 /// Read `word/document.xml` out of the `.docx` zip archive.
 fn read_document_xml(filepath: &Path) -> Result<String, String> {
     let file = std::fs::File::open(filepath).map_err(|e| format!("open {filepath:?}: {e}"))?;

@@ -599,7 +599,7 @@ pub fn PlanHistoryPage() -> impl IntoView {
     });
     let body = StoredValue::new(load_state(data, "Loading plan history\u{2026}", move |versions: Vec<PlanView>| {
         if versions.is_empty() {
-            return view! { <p class="text-slate-500">"No AI action plan has been generated for this case yet."</p> }.into_any();
+            return view! { <p class="text-slate-500">"No AI recommended next steps have been generated for this case yet."</p> }.into_any();
         }
         if selected.get_untracked() == usize::MAX {
             selected.set(if versions.len() > 1 { 1 } else { 0 });
@@ -657,7 +657,7 @@ pub fn PlanHistoryPage() -> impl IntoView {
     }));
     view! {
         <AiPageShell
-            title="AI Proposed Action Plan history"
+            title="AI Recommended Next Steps history"
             intro="Every version of this case's proposed plan, newest first, with the decisions staff made on each action. Select a version to compare it with the current one.".to_string()
             case_id=case_id
             badge="AI-generated"

@@ -65,6 +65,8 @@ async-trait = { version = "0.1", optional = true }
 infer = { version = "0.19.0", default-features = false, optional = true }
 # Generated PDFs (SSR only), e.g. the volunteer agreement download.
 printpdf = { version = "0.12", default-features = false, optional = true }
+# Reads the text of uploaded PDFs for the AI case summary.
+pdf-extract = { version = "0.7", optional = true }
 futures = { version = "0.3.32", optional = true }
 base64 = { version = "0.22.1", optional = true }
 hmac = { version = "0.12", optional = true }
@@ -105,6 +107,7 @@ ssr = [
     "dep:async-trait",
     "dep:infer",
     "dep:printpdf",
+    "dep:pdf-extract",
     "dep:futures",
     "dep:base64",
     "dep:hmac",
@@ -117,7 +120,7 @@ ssr = [
 
 # Silence a false-positive cfg check emitted by the wasm build tooling.
 [package.metadata.cargo-all-features]
-denylist = ["axum", "tokio", "tower", "tower-http", "leptos_axum", "reqwest", "dotenvy", "zip", "quick-xml", "sqlx", "argon2", "rand", "sha2", "hex", "chrono", "axum-extra", "time", "tracing", "tracing-subscriber", "is-terminal", "async-trait", "infer", "printpdf", "futures", "base64", "hmac"]
+denylist = ["axum", "tokio", "tower", "tower-http", "leptos_axum", "reqwest", "dotenvy", "zip", "quick-xml", "sqlx", "argon2", "rand", "sha2", "hex", "chrono", "axum-extra", "time", "tracing", "tracing-subscriber", "is-terminal", "async-trait", "infer", "printpdf", "pdf-extract", "futures", "base64", "hmac"]
 
 [package.metadata.leptos]
 output-name = "mommys-heart-app"

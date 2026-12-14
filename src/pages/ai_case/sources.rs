@@ -8,13 +8,23 @@ use crate::server_fns::ai_case::{ai_sources, AiSourceList, SourceKind, SourceUsa
 
 const REC: &str = "flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-sand-300 py-2.5 first:border-t-0";
 const META: &str = "flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13.5px] text-slate-500";
-const OPEN_LINK: &str = "font-semibold text-primary-300 underline underline-offset-[3px] hover:text-primary-800";
-const GROUPS: [(&str, &[SourceKind]); 5] = [
+const OPEN_LINK: &str =
+    "font-semibold text-primary-300 underline underline-offset-[3px] hover:text-primary-800";
+const GROUPS: [(&str, &[SourceKind]); 7] = [
     ("Case notes", &[SourceKind::Note, SourceKind::LegacyNote]),
     ("People on this case", &[SourceKind::People]),
-    ("Case records", &[SourceKind::CaseInfo, SourceKind::StatusHistory, SourceKind::Task]),
+    (
+        "Case records",
+        &[
+            SourceKind::CaseInfo,
+            SourceKind::StatusHistory,
+            SourceKind::Task,
+        ],
+    ),
     ("Intake answers", &[SourceKind::Intake]),
     ("Legal memos", &[SourceKind::LegalMemo]),
+    ("Uploaded documents", &[SourceKind::Document]),
+    ("Next-steps guide", &[SourceKind::Guide]),
 ];
 
 fn open_href(case_id: &str, usage: &SourceUsage) -> Option<String> {
@@ -24,7 +34,14 @@ fn open_href(case_id: &str, usage: &SourceUsage) -> Option<String> {
             Some(format!("/cases/{case_id}/notes/{id}"))
         }
         SourceKind::Intake => Some(format!("/cases/{case_id}/intake")),
-        SourceKind::LegalMemo if !id.is_empty() => Some(format!("/cases/{case_id}/legal-memos/{id}")),
+        SourceKind::LegalMemo if !id.is_empty() => {
+            Some(format!("/cases/{case_id}/legal-memos/{id}"))
+        }
+        SourceKind::Document if !id.is_empty() => Some(format!(
+            "/api/cases/{case_id}/documents/download?path={}",
+            crate::helpers::format::encode_query(id)
+        )),
+        SourceKind::Guide => Some("/ai-guide".to_string()),
         _ => None,
     }
 }
@@ -52,7 +69,12 @@ fn record_row(case_id: &str, usage: SourceUsage) -> AnyView {
                 {(!version.is_empty()).then(|| view! { <span>{version.clone()}</span> })}
                 {href.map(|href| view! {
                     {(!version.is_empty()).then_some(view! { <span aria-hidden="true">"\u{b7}"</span> })}
-                    <A href=href attr:class=OPEN_LINK attr:aria-label=format!("Open {label}")>"Open"</A>
+                    {if href.starts_with("/api/") {
+                        // A file download, not a page in the app.
+                        view! { <a href=href class=OPEN_LINK rel="external" aria-label=format!("Download {label}")>"Download"</a> }.into_any()
+                    } else {
+                        view! { <A href=href attr:class=OPEN_LINK attr:aria-label=format!("Open {label}")>"Open"</A> }.into_any()
+                    }}
                 })}
             </span>
         </li>
@@ -69,7 +91,10 @@ fn sources_view(case_id: &str, list: AiSourceList) -> AnyView {
         .groups
         .iter()
         .all(|g| g.records.iter().all(|r| r.in_summary && r.in_plan));
-    let folder_count = list.folders_not_connected.len();
+    let read_documents = list
+        .groups
+        .iter()
+        .any(|g| g.kind == SourceKind::Document && !g.records.is_empty());
     let groups = GROUPS
         .iter()
         .filter_map(|(title, kinds)| {
@@ -98,15 +123,14 @@ fn sources_view(case_id: &str, list: AiSourceList) -> AnyView {
             })
         })
         .collect_view();
-    let mut folder_names = list.folders_not_connected.clone();
-    folder_names.sort_by_key(|f| f.to_lowercase());
-    let folders = folder_names
-        .into_iter()
+    let folders = list
+        .folders_not_connected
+        .iter()
         .map(|f| {
             view! {
                 <li class=REC>
                     <span>{format!("{f} folder")}</span>
-                    {pill("Not connected", Tone::Sand, None)}
+                    {pill("Not read", Tone::Sand, None)}
                 </li>
             }
         })
@@ -119,26 +143,27 @@ fn sources_view(case_id: &str, list: AiSourceList) -> AnyView {
             </li>
         }
     });
-    let privacy = view! { <p class="mt-2 text-[13.5px] text-slate-500">{list.privacy_note.clone()}</p> };
+    let privacy =
+        view! { <p class="mt-2 text-[13.5px] text-slate-500">{list.privacy_note.clone()}</p> };
     view! {
-        <section
-            aria-labelledby="sharepoint-heading"
-            class="flex items-start gap-3.5 rounded-card border border-caution-300 bg-caution-50 px-5 py-[18px]"
-        >
-            <span aria-hidden="true" class="inline-flex h-[42px] w-[42px] flex-none items-center justify-center rounded-xl bg-primary-100 text-primary-600">
-                {icon(Icon::FolderOff, "h-5 w-5")}
-            </span>
-            <div>
-                <h2 id="sharepoint-heading" class="font-sans text-[16.5px] font-bold text-caution-800">
-                    "No SharePoint documents were read"
-                </h2>
-                <p class="mt-0.5 text-[#5b4a2c]">
-                    {format!(
-                        "Files inside SharePoint folders are only read when they've been connected for the AI. This case has {folder_count} folders, but no documents are connected, so none of their files were used. A folder existing doesn't mean its files were read."
-                    )}
-                </p>
-            </div>
-        </section>
+        {(!read_documents && list.restricted_message.is_empty()).then(|| view! {
+            <section
+                aria-labelledby="sharepoint-heading"
+                class="flex items-start gap-3.5 rounded-card border border-caution-300 bg-caution-50 px-5 py-[18px]"
+            >
+                <span aria-hidden="true" class="inline-flex h-[42px] w-[42px] flex-none items-center justify-center rounded-xl bg-primary-100 text-primary-600">
+                    {icon(Icon::FolderOff, "h-5 w-5")}
+                </span>
+                <div>
+                    <h2 id="sharepoint-heading" class="font-sans text-[16.5px] font-bold text-caution-800">
+                        "No uploaded documents were used"
+                    </h2>
+                    <p class="mt-0.5 text-[#5b4a2c]">
+                        "The text of Word, PDF and text files in the case's Documents is read, newest first, up to 8 files. None were used for this version: there were none with readable text, or it was made before documents were read. Scanned images aren't read."
+                    </p>
+                </div>
+            </section>
+        })}
         {if list.restricted_message.is_empty() {
             card(
                 "used-heading",
@@ -172,11 +197,14 @@ pub fn AiSourcesPage() -> impl IntoView {
     let intro = Signal::derive(move || match data.get() {
         Some(Ok(list)) if list.summary_version.is_some() || list.plan_version.is_some() => {
             let part = |name: &str, v: Option<i32>| v.map(|v| format!("{name} (version {v})"));
-            let used = [part("AI Case Summary", list.summary_version), part("AI Proposed Action Plan", list.plan_version)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" and ");
+            let used = [
+                part("AI Case Summary", list.summary_version),
+                part("AI Recommended Next Steps", list.plan_version),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" and ");
             let generated = if list.generated_at.is_empty() {
                 String::new()
             } else {

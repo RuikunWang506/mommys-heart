@@ -7,6 +7,86 @@ pub const AUTHORIZED_PERSON: &str = "[authorized person]";
 const EMAIL: &str = "[email removed]";
 const PHONE: &str = "[phone removed]";
 const DOCKET: &str = "[docket removed]";
+const NUMBER: &str = "[number removed]";
+const BIRTH_DATE: &str = "[birth date removed]";
+const ADDRESS: &str = "[address removed]";
+/// A token with this many digits is an ID, account or record number in a document.
+const MIN_ID_DIGITS: usize = 5;
+/// Labels a birth date follows; longest first so "date of birth" wins over "birth".
+const BIRTH_LABELS: &[&str] = &[
+    "date of birth",
+    "birth date",
+    "birthdate",
+    "d.o.b.",
+    "d.o.b",
+    "dob",
+    "born",
+];
+const MONTHS: &[&str] = &[
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
+];
+/// "Court" is left out: "Article 6 Family Court" is a proceeding, not an address.
+const STREET_WORDS: &[&str] = &[
+    "st",
+    "street",
+    "ave",
+    "avenue",
+    "rd",
+    "road",
+    "blvd",
+    "boulevard",
+    "ln",
+    "lane",
+    "dr",
+    "drive",
+    "pl",
+    "place",
+    "way",
+    "ter",
+    "terrace",
+    "pkwy",
+    "parkway",
+    "hwy",
+    "highway",
+    "sq",
+    "square",
+    "plaza",
+    "concourse",
+    "broadway",
+    "turnpike",
+    "tpke",
+    "circle",
+    "cir",
+];
+/// A number after one of these is a section, room or date, not a house number.
+const NOT_HOUSE_BEFORE: &[&str] = &[
+    "article", "art", "part", "section", "sec", "rule", "chapter", "title", "no", "number", "room",
+    "floor", "suite", "unit", "on", "in", "since", "by", "until", "of",
+];
+const UNIT_WORDS: &[&str] = &["apt", "apartment", "unit", "suite", "ste", "fl", "floor"];
 const MIN_NAME_CHARS: usize = 2;
 const DOCKET_WORDS: &[&str] = &["docket", "index"];
 const CASE_WORDS: &[&str] = &["docket", "index", "case", "file", "petition"];
@@ -64,8 +144,30 @@ impl Redactor {
 
     pub fn apply(&self, text: &str) -> String {
         let text = map_tokens(text, |core, _| is_email(core).then_some(EMAIL));
-        let text = map_tokens(&text, |core, before| is_docket(core, before).then_some(DOCKET));
+        let text = map_tokens(&text, |core, before| {
+            is_docket(core, before).then_some(DOCKET)
+        });
         self.mask_names(&mask_phones(&text))
+    }
+
+    /// [`Self::apply`] plus what uploaded documents carry and typed records rarely
+    /// do: ID and account numbers, birth dates and street addresses.
+    pub fn apply_document(&self, text: &str) -> String {
+        // Phones first, so "(212) 555-1234" goes whole rather than leaving the area code.
+        let text = mask_birth_dates(&mask_phones(text));
+        let text = mask_spaced_numbers(&text);
+        let text = map_tokens(&text, |core, _| is_id_number(core).then_some(NUMBER));
+        // A first and last name masked one after the other read as one person.
+        let mut text = self.apply(&mask_street_addresses(&text));
+        for mask in [CLIENT, CHILD, OTHER_PARTY, AUTHORIZED_PERSON] {
+            for first in [mask.to_string(), sentence_case(mask, "")] {
+                let doubled = format!("{first} {mask}");
+                while text.contains(&doubled) {
+                    text = text.replace(&doubled, &first);
+                }
+            }
+        }
+        text
     }
 
     fn mask_names(&self, text: &str) -> String {
@@ -249,4 +351,254 @@ fn phone_end(chars: &[char], start: usize) -> Option<usize> {
     let phone = (digits == 7 && groups == [3, 4])
         || ((10..=12).contains(&digits) && (groups.len() == 1 || grouped));
     phone.then_some(end)
+}
+
+/// 2026-01-15, 1/15/2026 or 01.15.26, but not an SSN shaped 123-45-6789.
+fn looks_like_date(core: &str) -> bool {
+    let parts: Vec<&str> = core.split(['-', '/', '.']).collect();
+    if parts.len() != 3
+        || !parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return false;
+    }
+    let lens: Vec<usize> = parts.iter().map(|p| p.len()).collect();
+    matches!(
+        lens.as_slice(),
+        [4, 1..=2, 1..=2] | [1..=2, 1..=2, 2] | [1..=2, 1..=2, 4]
+    )
+}
+
+/// Many digits in one token, other than a plain date: an SSN, account, client or case number.
+/// Many digits in one token, other than a date, a year range or a decimal number:
+/// an SSN, account, client or case number.
+fn is_id_number(core: &str) -> bool {
+    let digits = core.chars().filter(char::is_ascii_digit).count();
+    let year_range = core
+        .split(['-', '/'])
+        .all(|p| p.len() == 4 && p.parse::<u32>().is_ok_and(|y| (1900..=2100).contains(&y)));
+    digits >= MIN_ID_DIGITS
+        && !looks_like_date(core)
+        && !year_range
+        && core
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '/'))
+}
+
+/// "123 45 6789" or "4111 1111 1111 1111": an SSN or card number written with spaces.
+fn mask_spaced_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = chars[i].is_ascii_digit() && (i == 0 || !chars[i - 1].is_alphanumeric());
+        let mut groups = Vec::new();
+        let mut end = i;
+        if starts {
+            let mut j = i;
+            loop {
+                let from = j;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    j += 1;
+                }
+                groups.push(j - from);
+                end = j;
+                if j + 1 < chars.len() && chars[j] == ' ' && chars[j + 1].is_ascii_digit() {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        let shaped = matches!(
+            groups.as_slice(),
+            [3, 2, 4] | [4, 4, 4, 4] | [4, 4, 4, 4, _] | [4, 6, 5]
+        );
+        if starts && shaped && chars.get(end).is_none_or(|c| !c.is_alphanumeric()) {
+            out.push_str(NUMBER);
+            i = end;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A date right after a birth label: "DOB: 01/15/1990", "(born 3/4/2019)",
+/// "Date of birth: January 5, 2015" or "born 5 January 2015".
+fn mask_birth_dates(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let lowered: Vec<char> = chars.iter().copied().map(lower).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let starts_word = i == 0 || !chars[i - 1].is_alphanumeric();
+        let label = starts_word
+            .then(|| {
+                BIRTH_LABELS.iter().find(|l| {
+                    let l: Vec<char> = l.chars().collect();
+                    lowered[i..].starts_with(&l)
+                        && chars.get(i + l.len()).is_none_or(|c| !c.is_alphanumeric())
+                })
+            })
+            .flatten();
+        let Some(label) = label else {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        };
+        let mut j = i + label.chars().count();
+        while j < chars.len()
+            && j - i < label.chars().count() + 4
+            && matches!(chars[j], ' ' | ':' | '-' | '\t' | '(' | '|')
+        {
+            j += 1;
+        }
+        match date_end(&chars, j) {
+            Some(end) => {
+                out.extend(&chars[i..j]);
+                out.push_str(BIRTH_DATE);
+                i = end;
+            }
+            None => {
+                out.extend(&chars[i..j]);
+                i = j.max(i + 1);
+            }
+        }
+    }
+    out
+}
+
+/// Where a date starting at `start` ends: digits with "/", "-" or "." between,
+/// or a month name with a day and year in either order.
+fn date_end(chars: &[char], start: usize) -> Option<usize> {
+    let token_end = |from: usize| {
+        let mut k = from;
+        while k < chars.len() && !chars[k].is_whitespace() {
+            k += 1;
+        }
+        k
+    };
+    let clean = |from: usize, to: usize| {
+        chars[from..to]
+            .iter()
+            .collect::<String>()
+            .trim_end_matches([',', '.', ';', ')', '|'])
+            .to_lowercase()
+    };
+    let first_end = token_end(start);
+    if first_end == start {
+        return None;
+    }
+    let first = clean(start, first_end);
+    if looks_like_date(&first) {
+        return Some(start + first.chars().count());
+    }
+    // Up to three words: "January 5, 2015" or "5 January 2015".
+    let mut words = vec![(first, first_end)];
+    let mut k = first_end;
+    while words.len() < 3 && k < chars.len() {
+        while k < chars.len() && chars[k] == ' ' {
+            k += 1;
+        }
+        let e = token_end(k);
+        if e == k {
+            break;
+        }
+        words.push((clean(k, e), e));
+        k = e;
+    }
+    let is_month = |w: &str| MONTHS.contains(&w);
+    let is_num = |w: &str, max: usize| {
+        !w.is_empty() && w.len() <= max && w.chars().all(|c| c.is_ascii_digit())
+    };
+    match words.as_slice() {
+        [(m, _), (d, _), (y, e), ..]
+            if is_month(m.as_str()) && is_num(d.as_str(), 2) && is_num(y.as_str(), 4) =>
+        {
+            Some(*e - trailing(chars, *e))
+        }
+        [(d, _), (m, _), (y, e), ..]
+            if is_num(d.as_str(), 2) && is_month(m.as_str()) && is_num(y.as_str(), 4) =>
+        {
+            Some(*e - trailing(chars, *e))
+        }
+        _ => None,
+    }
+}
+
+/// How many punctuation characters end the token that ends at `end`.
+fn trailing(chars: &[char], end: usize) -> usize {
+    chars[..end]
+        .iter()
+        .rev()
+        .take_while(|c| matches!(c, ',' | '.' | ';' | ')' | '|'))
+        .count()
+}
+
+/// "12 Example Street" or "450 W 33rd St, Apt 4B": a house number, a few words, then
+/// a street word. The house number through the street word is masked.
+fn mask_street_addresses(text: &str) -> String {
+    let pieces: Vec<&str> = text.split_inclusive(char::is_whitespace).collect();
+    let word = |piece: &str| {
+        piece
+            .trim()
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < pieces.len() {
+        let number = word(pieces[i]);
+        let is_house_number = !number.is_empty()
+            && number.len() <= 6
+            && number.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && number.chars().filter(char::is_ascii_digit).count() * 2 >= number.len();
+        // Every word after the number is capitalized or numbered ("W", "33rd", "Oak").
+        let proper = |piece: &str| {
+            piece
+                .trim()
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
+        };
+        let previous = i
+            .checked_sub(1)
+            .map(|p| word(pieces[p]))
+            .unwrap_or_default();
+        let is_house_number = is_house_number
+            && !NOT_HOUSE_BEFORE.contains(&previous.as_str())
+            && !MONTHS.contains(&previous.as_str());
+        let street_end = is_house_number
+            .then(|| {
+                (i + 1..(i + 6).min(pieces.len()))
+                    .take_while(|&j| proper(pieces[j]))
+                    .find(|&j| STREET_WORDS.contains(&word(pieces[j]).as_str()))
+            })
+            .flatten();
+        match street_end {
+            Some(mut end) => {
+                // "Apt 4B" or "Suite 210" right after the street goes too.
+                if end + 2 < pieces.len() && UNIT_WORDS.contains(&word(pieces[end + 1]).as_str()) {
+                    end += 2;
+                }
+                out.push_str(ADDRESS);
+                // Keep the punctuation and spacing that followed the address.
+                let last = pieces[end];
+                let word_end = last
+                    .trim_end()
+                    .trim_end_matches(|c: char| !c.is_alphanumeric())
+                    .len();
+                out.push_str(&last[word_end..]);
+                i = end + 1;
+            }
+            None => {
+                out.push_str(pieces[i]);
+                i += 1;
+            }
+        }
+    }
+    out
 }

@@ -27,6 +27,7 @@ pub enum Entity {
     Funding,
     /// A public volunteer signup that has no account yet.
     VolunteerApplicant,
+    AiGuide,
 }
 
 impl Entity {
@@ -39,6 +40,7 @@ impl Entity {
             Entity::Grant => "grant",
             Entity::Funding => "funding",
             Entity::VolunteerApplicant => "volunteer_applicant",
+            Entity::AiGuide => "ai_guide",
         }
     }
 }

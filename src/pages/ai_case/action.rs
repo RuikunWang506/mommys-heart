@@ -46,6 +46,7 @@ fn fact_tone(kind: FactKind) -> Tone {
         FactKind::ClientReport => Tone::Yellow,
         FactKind::ThirdParty => Tone::Blue,
         FactKind::CaseRecord => Tone::Green,
+        FactKind::Guide => Tone::Sand,
     }
 }
 
@@ -134,7 +135,7 @@ pub fn AiActionPage() -> impl IntoView {
                                     <p class=MUTED>"Someone with access to this case's legal documents can review this action."</p>
                                     <p class="flex flex-wrap gap-2">
                                         <A href=format!("{}#ai-plan", CaseTab::Overview.href(&case_id)) attr:class=BTN>"Back to the plan"</A>
-                                        <A href=plan_history_href(&case_id) attr:class=BTN>"View plan history"</A>
+                                        <A href=plan_history_href(&case_id) attr:class=BTN>"View next steps history"</A>
                                     </p>
                                 </section>
                             }

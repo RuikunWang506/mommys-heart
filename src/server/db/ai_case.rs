@@ -55,6 +55,7 @@ pub struct NewAiAction {
 
 pub struct Completion<'a> {
     pub model: &'a str,
+    /// Also set when case documents were used; both need access to the case's documents.
     pub uses_legal_memos: bool,
     pub records_through: Option<DateTime<Utc>>,
     pub sources: &'a [NewSourceRecord],
@@ -389,7 +390,7 @@ pub async fn complete_plan(
         audit::Entity::Case,
         &run.case_id,
         &run.started_by_name,
-        "AI proposed action plan",
+        "AI recommended next steps",
         "",
         &format!("generated version {version}"),
         Visibility::VolunteerOnly,
@@ -1416,6 +1417,78 @@ pub async fn has_ready_version(case_id: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ai_case_summaries WHERE case_id = $1 AND status = 'ready')
              OR EXISTS (SELECT 1 FROM ai_action_plans WHERE case_id = $1 AND status = 'ready')",
+    )
+    .bind(case_id)
+    .fetch_one(pool())
+    .await
+}
+
+/// The state staff set for the case's AI plan, or '' when it is read from the intake.
+pub async fn chosen_state(case_id: &str) -> Result<String, sqlx::Error> {
+    let state: Option<String> = sqlx::query_scalar("SELECT ai_state FROM cases WHERE id = $1")
+        .bind(case_id)
+        .fetch_optional(pool())
+        .await?;
+    Ok(state.unwrap_or_default())
+}
+
+/// Set or clear the state for the case's AI plan. The change is logged, which
+/// also lets the next steps be refreshed for the new state.
+pub async fn set_chosen_state(
+    case_id: &str,
+    state: &str,
+    actor_user_id: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool().begin().await?;
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT ai_state FROM cases WHERE id = $1 FOR UPDATE")
+            .bind(case_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(old) = old else {
+        return Err(sqlx::Error::RowNotFound);
+    };
+    if old == state {
+        return Ok(());
+    }
+    sqlx::query("UPDATE cases SET ai_state = $2 WHERE id = $1")
+        .bind(case_id)
+        .bind(state)
+        .execute(&mut *tx)
+        .await?;
+    let shown = |code: &str| {
+        crate::helpers::us_states::state_name(code)
+            .unwrap_or("read from the intake")
+            .to_string()
+    };
+    audit::record_in_transaction_by_with_visibility(
+        &mut tx,
+        audit::Entity::Case,
+        case_id,
+        actor_user_id,
+        actor,
+        "state for recommended next steps",
+        &shown(&old),
+        &shown(state),
+        Visibility::VolunteerOnly,
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// When the case's records last changed, for waiting until a burst of edits ends.
+pub async fn last_change_at(case_id: &str) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT GREATEST(
+             (SELECT max(finalized_at_utc) FROM case_notes
+              WHERE case_id = $1 AND state = 'finalized'),
+             (SELECT max(signed_at_utc) FROM case_note_addenda WHERE case_id = $1),
+             (SELECT max(created_at) FROM case_contacts WHERE case_id = $1),
+             (SELECT max(v.created_at) FROM legal_memo_versions v
+              JOIN legal_memos m ON m.id = v.memo_id WHERE m.case_id = $1),
+             (SELECT max(created_at) FROM audit_log
+              WHERE entity_type = 'case' AND entity_id = $1 AND field NOT LIKE 'AI %'))",
     )
     .bind(case_id)
     .fetch_one(pool())

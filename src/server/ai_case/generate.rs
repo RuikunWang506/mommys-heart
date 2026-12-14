@@ -29,11 +29,16 @@ const STALE_AFTER_MINUTES: i32 = 15;
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const AUTO_REFRESH_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const AUTO_RETRY_AFTER_HOURS: i32 = 24;
-const AUTO_FRESH_FOR_HOURS: i32 = 6;
+/// An automatic refresh waits this long after the last one, so a busy case isn't
+/// summarized over and over; the daily limit still applies.
+const AUTO_FRESH_FOR_HOURS: i32 = 1;
+/// And waits until the case has had no changes for this long, so a burst of
+/// notes leads to one refresh rather than several.
+const AUTO_QUIET_MINUTES: i64 = 15;
 const AUTO_ACTOR: &str = "Automatic update";
 const NOTIFY_ACTOR: &str = "The AI assistant";
 const PLAN_CHANGED_DETAIL: &str =
-    "refreshed the proposed action plan, which has changes to review,";
+    "refreshed the recommended next steps, which have changes to review,";
 const MAX_STATEMENTS: usize = 12;
 const MAX_ACTIONS: usize = 6;
 const MAX_LIST_ITEMS: usize = 10;
@@ -115,6 +120,13 @@ async fn auto_refresh_once() -> Result<(), sqlx::Error> {
         if newer.count == 0 {
             continue;
         }
+        let quiet_since = chrono::Utc::now() - chrono::Duration::minutes(AUTO_QUIET_MINUTES);
+        if ai_case::last_change_at(&case_id)
+            .await?
+            .is_some_and(|at| at > quiet_since)
+        {
+            continue;
+        }
         let note = match newer.count {
             1 => "1 newer record".to_string(),
             n => format!("{n} newer records"),
@@ -172,6 +184,7 @@ async fn run(cfg: AzureConfig, job: Job, ids: GenerationIds) {
         }
     };
     let sources = inputs.sources();
+    let plan_sources = inputs.plan_sources();
 
     let (content, model) = match summarize(&cfg, &inputs).await {
         Ok(done) => done,
@@ -186,7 +199,8 @@ async fn run(cfg: AzureConfig, job: Job, ids: GenerationIds) {
         &content,
         Completion {
             model: &model,
-            uses_legal_memos: inputs.uses_legal_memos(),
+            // Documents need the same access as legal memos, so either restricts it.
+            uses_legal_memos: inputs.uses_legal_memos() || inputs.uses_documents(),
             records_through: inputs.records_through,
             sources: &sources,
         },
@@ -226,9 +240,11 @@ async fn run(cfg: AzureConfig, job: Job, ids: GenerationIds) {
         &actions,
         Completion {
             model: &model,
-            uses_legal_memos: inputs.uses_legal_memos() || prior_uses_memos,
+            uses_legal_memos: inputs.uses_legal_memos()
+                || inputs.uses_documents()
+                || prior_uses_memos,
             records_through: inputs.records_through,
-            sources: &sources,
+            sources: &plan_sources,
         },
     )
     .await;
@@ -388,7 +404,7 @@ async fn summarize(
 
 fn clean_statement(item: StatementReply, dated: bool, inputs: &CaseInputs) -> Option<AiStatement> {
     let text = clean(item.text, MAX_STATEMENT_CHARS);
-    let sources = clean_refs(item.sources, inputs);
+    let sources = clean_refs(item.sources, |r| inputs.has_ref(r));
     if text.is_empty() || sources.is_empty() {
         return None;
     }
@@ -422,14 +438,14 @@ fn clean_ref(value: &str) -> String {
         .to_string()
 }
 
-fn clean_refs(values: Option<Vec<Value>>, inputs: &CaseInputs) -> Vec<String> {
+fn clean_refs(values: Option<Vec<Value>>, known: impl Fn(&str) -> bool) -> Vec<String> {
     let mut seen = HashSet::new();
     values
         .unwrap_or_default()
         .iter()
         .filter_map(Value::as_str)
         .map(clean_ref)
-        .filter(|r| inputs.has_ref(r) && seen.insert(r.clone()))
+        .filter(|r| known(r.as_str()) && seen.insert(r.clone()))
         .collect()
 }
 
@@ -562,7 +578,7 @@ async fn propose(
 ) -> Result<(Vec<NewAiAction>, String), String> {
     let user = format!(
         "{}\n\n<<<AI SUMMARY>>>\n{}\n<<<END AI SUMMARY>>>\n\n<<<PRIOR DECISIONS>>>\n{}\n<<<END PRIOR DECISIONS>>>\n",
-        inputs.render(),
+        inputs.render_for_plan(),
         escape(&inputs.redact(&summary_text(summary))),
         escape(&inputs.redact(&prior_text(prior)))
     );
@@ -603,13 +619,13 @@ fn clean_action(reply: ActionReply, inputs: &CaseInputs) -> Option<NewAiAction> 
         .map(|s| clean_ref(&s))
         .filter(|s| inputs.has_ref(s))
         .unwrap_or_default();
-    let why = reply
+    let mut why: Vec<WhyFact> = reply
         .why
         .unwrap_or_default()
         .into_iter()
         .filter_map(|w| {
             let fact = clean(w.fact, MAX_STATEMENT_CHARS);
-            let sources = clean_refs(w.sources, inputs);
+            let sources = clean_refs(w.sources, |r| inputs.has_plan_ref(r));
             if fact.is_empty() || sources.is_empty() {
                 return None;
             }
@@ -627,6 +643,20 @@ fn clean_action(reply: ActionReply, inputs: &CaseInputs) -> Option<NewAiAction> 
         })
         .take(MAX_LIST_ITEMS)
         .collect();
+    // A fact citing only guides is a guide fact, and a step that rests on a
+    // guide alone, with no case record showing it applies, is dropped.
+    for fact in &mut why {
+        if fact.sources.iter().all(|s| s.starts_with('g')) {
+            fact.kind = FactKind::Guide;
+        }
+    }
+    let uses_guide = why.iter().any(|f| f.kind == FactKind::Guide);
+    let cites_case = why
+        .iter()
+        .any(|f| f.sources.iter().any(|s| !s.starts_with('g')));
+    if uses_guide && !cites_case {
+        return None;
+    }
     let team_assignments = reply
         .team_assignments
         .unwrap_or_default()

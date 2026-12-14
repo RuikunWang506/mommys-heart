@@ -1,18 +1,22 @@
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
 use super::{
-    action_href, card_header, copy_with_status, CardMenu, eligibility_label, has_deadline, loading_card,
+    action_href, card_header, copy_with_status, eligibility_label, has_deadline, loading_card,
     month_day, newer_breakdown, newer_fact, pill, plan_badge, previous_decision_note,
-    priority_tone, quoted, restricted_notice, source_label,
-    status_pill, when, when_long, with_role, ActionStatus, AiOverview, CardHeader, MenuItem,
-    AI_BODY, AI_CARD, AI_FOOT, BTN_BLUE, NOTICE, NOTICE_RED, NOTICE_YELLOW,
+    priority_tone, quoted, restricted_notice, source_label, status_pill, when, when_long,
+    with_role, ActionStatus, AiOverview, CardHeader, CardMenu, MenuItem, AI_BODY, AI_CARD, AI_FOOT,
+    BTN_BLUE, NOTICE, NOTICE_RED, NOTICE_YELLOW,
 };
 use crate::components::design::{icon, Icon, Tone};
+use crate::helpers::us_states::US_STATES;
 use crate::server_fns::ai_case::{
-    ActionDecision, ActionView, AiRunStatus, CaseAiOverview, PlanView, AI_NOT_CONFIGURED,
+    set_ai_state, ActionDecision, ActionView, AiRunStatus, AiStateView, CaseAiOverview, PlanView,
+    AI_NOT_CONFIGURED, SET_BY_STAFF,
 };
+use crate::server_fns::err_text;
 
 pub fn plan_history_href(case_id: &str) -> String {
     format!("/cases/{case_id}/ai/plan-history")
@@ -182,7 +186,7 @@ pub fn decision_tally(plan: &PlanView) -> String {
 
 pub fn plan_text(plan: &PlanView) -> String {
     let mut out = format!(
-        "AI Proposed Action Plan (version {}, generated {})\n{}\n",
+        "AI Recommended Next Steps (version {}, generated {})\n{}\n",
         plan.version_no.unwrap_or_default(),
         when_long(&plan.finished_at),
         plan_badge(plan)
@@ -338,7 +342,7 @@ pub fn AiPlanCard(ai: AiOverview) -> impl IntoView {
     let copied = RwSignal::new(String::new());
     move || match ai.data.get() {
         Some(ov) => plan_card(ai, ov, expanded, copied),
-        None => loading_card("AI Proposed Action Plan", ai),
+        None => loading_card("AI Recommended Next Steps", ai),
     }
 }
 
@@ -446,16 +450,25 @@ fn plan_card(
         ],
     };
 
-    let first_change = to_review.iter().find_map(|c| c.action_id.clone()).map(|id| action_href(&case_id, &id));
+    let first_change = to_review
+        .iter()
+        .find_map(|c| c.action_id.clone())
+        .map(|id| action_href(&case_id, &id));
     let menu = shown.clone().filter(|_| !generating).map(|p| {
         let navigate = use_navigate();
         let history = plan_history_href(&case_id);
         let text = plan_text(&p);
+        let guide_navigate = navigate.clone();
         let mut items = vec![
             MenuItem {
-                label: "View plan history".to_string(),
+                label: "View next steps history".to_string(),
                 disabled: false,
                 run: Callback::new(move |_| navigate(&history, Default::default())),
+            },
+            MenuItem {
+                label: "Guides the AI uses".to_string(),
+                disabled: false,
+                run: Callback::new(move |_| guide_navigate("/ai-guide", Default::default())),
             },
             MenuItem {
                 label: super::refresh_label(&ov),
@@ -490,12 +503,16 @@ fn plan_card(
                 }),
             });
         }
-        CardMenu { id: "ai-plan", label: "More plan actions", items }
+        CardMenu {
+            id: "ai-plan",
+            label: "More plan actions",
+            items,
+        }
     });
 
     let header = card_header(CardHeader {
         heading_id: "ai-plan-heading",
-        title: "AI Proposed Action Plan",
+        title: "AI Recommended Next Steps",
         badge,
         state,
         facts,
@@ -519,9 +536,11 @@ fn plan_card(
 
     let notice = if generating {
         let text = if summary_generating {
-            "The plan starts once the summary is ready. Existing decisions on earlier actions are kept.".to_string()
+            "Next steps start once the summary is ready. Existing decisions on earlier actions are kept.".to_string()
         } else {
-            format!("Proposing actions from {records}. Existing decisions on earlier actions are kept.")
+            format!(
+                "Proposing actions from {records}. Existing decisions on earlier actions are kept."
+            )
         };
         Some(
             view! {
@@ -537,9 +556,9 @@ fn plan_card(
         )
     } else if failed {
         let message = if shown.is_some() {
-            "The plan couldn't be refreshed. Decisions and assigned tasks are unchanged."
+            "The next steps couldn't be refreshed. Decisions and assigned tasks are unchanged."
         } else {
-            "The plan couldn't be generated. Nothing was lost."
+            "The next steps couldn't be generated. Nothing was lost."
         };
         let refresh = shown.is_some();
         Some(
@@ -555,9 +574,12 @@ fn plan_card(
             .into_any(),
         )
     } else if out_of_date && shown.is_some() {
-        let since = shown.as_ref().map(|p| month_day(&p.finished_at)).unwrap_or_default();
+        let since = shown
+            .as_ref()
+            .map(|p| month_day(&p.finished_at))
+            .unwrap_or_default();
         let message = format!(
-            "This plan doesn't include {} made since {since}: {}.",
+            "These next steps don't include {} made since {since}: {}.",
             super::plural(ov.newer_info.count, "update", "updates"),
             newer_breakdown(&ov.newer_info)
         );
@@ -582,7 +604,7 @@ fn plan_card(
         let action = if !ov.ai_configured {
             view! { <p class="text-slate-500">{AI_NOT_CONFIGURED}</p> }.into_any()
         } else if ov.can_edit {
-            view! { <p>{start_button("Generate action plan", false)}</p> }.into_any()
+            view! { <p>{start_button("Generate next steps", false)}</p> }.into_any()
         } else {
             view! { <p class="text-slate-500">"Someone who can edit this case can generate it."</p> }.into_any()
         };
@@ -702,6 +724,7 @@ fn plan_card(
         <section id="ai-plan" class=AI_CARD aria-labelledby="ai-plan-heading" aria-busy=generating.to_string()>
             {header}
             <div class=AI_BODY>
+                <StateLine ai=ai current=ov.state.clone() can_edit=ov.can_edit />
                 {notice}
                 {empty_body}
                 {changes_panel}
@@ -712,4 +735,78 @@ fn plan_card(
         </section>
     }
     .into_any()
+}
+
+/// Which state the next steps are written for, and a way to change it.
+#[component]
+fn StateLine(ai: AiOverview, current: AiStateView, can_edit: bool) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(String::new());
+    let text = if current.code.is_empty() {
+        "State: not known yet. The next steps won't assume one.".to_string()
+    } else {
+        format!("State: {} \u{b7} {}", current.name, current.how)
+    };
+    let choose = move |code: String| {
+        busy.set(true);
+        error.set(String::new());
+        let case_id = ai.case_id.get_value();
+        spawn_local(async move {
+            match set_ai_state(case_id, code).await {
+                Ok(()) => {
+                    let _ = open.try_set(false);
+                    ai.reload();
+                }
+                Err(e) => {
+                    let _ = error.try_set(err_text(e));
+                }
+            }
+            let _ = busy.try_set(false);
+        });
+    };
+    let set_by_staff = current.how == SET_BY_STAFF;
+    let back_label = if current.detected_name.is_empty() {
+        "Use the intake answers".to_string()
+    } else {
+        format!("Use the intake answers ({})", current.detected_name)
+    };
+    let selected = if set_by_staff {
+        current.code.clone()
+    } else {
+        String::new()
+    };
+    view! {
+        <div class="flex flex-col gap-1.5 text-[13.5px] text-slate-500" id="ai-plan-state">
+            <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{text}</span>
+                {can_edit.then(|| view! {
+                    <button type="button" class="font-semibold text-primary-300 underline-offset-[3px] hover:underline"
+                        aria-expanded=move || open.get().to_string()
+                        on:click=move |_| open.update(|o| *o = !*o)>
+                        "Change"
+                    </button>
+                })}
+            </p>
+            <Show when=move || open.get()>
+                <label class="flex flex-wrap items-center gap-2">
+                    <span>"Write next steps for"</span>
+                    <select id="ai-plan-state-select"
+                        class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+                        prop:disabled=move || busy.get()
+                        on:change=move |ev| choose(event_target_value(&ev))>
+                        <option value="" selected=selected.is_empty()>{back_label.clone()}</option>
+                        {US_STATES.iter().map(|(code, name)| {
+                            let chosen = selected == *code;
+                            view! { <option value=*code selected=chosen>{*name}</option> }
+                        }).collect_view()}
+                    </select>
+                </label>
+                <p>"Refresh the next steps afterwards to use the new state."</p>
+            </Show>
+            <Show when=move || !error.get().is_empty()>
+                <p role="alert" class="text-rose-300">{move || error.get()}</p>
+            </Show>
+        </div>
+    }
 }
