@@ -24,17 +24,59 @@ fn name_key(column: &str) -> String {
     format!("lower(regexp_replace(btrim({column}), '\\s+', ' ', 'g'))")
 }
 
-/// Groups of two or more cases whose names match.
-pub async fn case_groups() -> Result<Vec<DuplicateCaseGroup>, sqlx::Error> {
-    let key = name_key("c.name");
-    let sql = format!(
-        "WITH keyed AS (
-             SELECT c.id, {key} AS k FROM cases c WHERE btrim(c.name) <> ''
-         ),
-         dup AS (
-             SELECT k FROM keyed GROUP BY k HAVING count(*) > 1
-         )
-         SELECT keyed.k, c.id, c.name, c.status,
+/// Words dropped before comparing names, so "Rivera custody case" and "Rivera"
+/// are compared on the person's name alone.
+const FILLER_WORDS: &[&str] = &["case", "matter", "file", "client", "re", "the", "of", "for"];
+
+/// A name as lower-case words without punctuation or filler words.
+pub fn name_words(name: &str) -> Vec<String> {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty() && !FILLER_WORDS.contains(word))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether two names look like the same person: the shorter has at least two
+/// words, starts with the same word, and every word of it appears in the longer
+/// in order ("Ana Silva" and "Ana Maria Silva Reyes").
+pub fn names_match(a: &[String], b: &[String]) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    if short.len() < 2 || short[0] != long[0] {
+        return false;
+    }
+    let mut rest = long.iter();
+    short
+        .iter()
+        .all(|word| rest.any(|candidate| candidate == word))
+}
+
+/// What a case is compared on: its own name, its client contacts' names, and
+/// the client's own account when a client filed it, plus their emails and phones.
+struct CaseIdentity {
+    case: DuplicateCase,
+    names: Vec<Vec<String>>,
+    emails: Vec<String>,
+    phones: Vec<String>,
+}
+
+/// Every case still in play. Declined and withdrawn cases are left out: they are
+/// how a duplicate is resolved, so a resolved pair drops off the list.
+async fn case_identities() -> Result<Vec<CaseIdentity>, sqlx::Error> {
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        i64,
+        i64,
+        Option<String>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT c.id, c.name, c.status,
                 btrim(concat_ws(' ', u.first_name, u.last_name)) AS filed_by,
                 COALESCE((
                     SELECT array_agg(btrim(concat_ws(' ', ct.first_name, ct.last_name))
@@ -43,57 +85,192 @@ pub async fn case_groups() -> Result<Vec<DuplicateCaseGroup>, sqlx::Error> {
                     FROM case_contacts cc
                     JOIN contacts ct ON ct.id = cc.contact_id
                     WHERE cc.case_id = c.id AND cc.role = 'client'
-                ), '{{}}'::text[]) AS clients,
+                ), '{}'::text[]) AS clients,
+                -- A staff member files many cases, so only a client owner's
+                -- own email and phone say who the client is.
+                ARRAY(
+                    SELECT DISTINCT lower(btrim(e)) FROM (
+                        SELECT ct.email AS e FROM case_contacts cc
+                        JOIN contacts ct ON ct.id = cc.contact_id
+                        WHERE cc.case_id = c.id AND cc.role = 'client'
+                        UNION ALL
+                        SELECT u.email WHERE u.role = 'client'
+                    ) emails WHERE btrim(coalesce(e, '')) <> ''
+                ) AS emails,
+                ARRAY(
+                    SELECT DISTINCT right(regexp_replace(p, '\\D', '', 'g'), 10) FROM (
+                        SELECT ct.phone AS p FROM case_contacts cc
+                        JOIN contacts ct ON ct.id = cc.contact_id
+                        WHERE cc.case_id = c.id AND cc.role = 'client'
+                        UNION ALL
+                        SELECT ct.mobile FROM case_contacts cc
+                        JOIN contacts ct ON ct.id = cc.contact_id
+                        WHERE cc.case_id = c.id AND cc.role = 'client'
+                        UNION ALL
+                        SELECT u.phone WHERE u.role = 'client'
+                    ) phones WHERE length(regexp_replace(coalesce(p, ''), '\\D', '', 'g')) >= 7
+                ) AS phones,
                 (SELECT count(*) FROM case_notes n
                   WHERE n.case_id = c.id AND n.state <> 'discarded') AS note_count,
                 (SELECT count(*) FROM messages m WHERE m.case_id = c.id) AS message_count,
                 (SELECT max(m.sent_at) FROM messages m WHERE m.case_id = c.id) AS last_message
-         FROM keyed
-         JOIN dup USING (k)
-         JOIN cases c ON c.id = keyed.id
+         FROM cases c
          LEFT JOIN users u ON u.id = c.owner_id
-         ORDER BY keyed.k, length(c.id), c.id"
-    );
+         WHERE c.status NOT IN ('declined', 'withdrawn')
+         ORDER BY length(c.id), c.id",
+    )
+    .fetch_all(pool())
+    .await?;
 
-    type Row = (
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-        Vec<String>,
-        i64,
-        i64,
-        Option<String>,
-    );
-    let rows: Vec<Row> = sqlx::query_as(&sql).fetch_all(pool()).await?;
-
-    let mut groups: Vec<DuplicateCaseGroup> = Vec::new();
-    let mut current_key: Option<String> = None;
-    for (k, id, name, status, filed_by, clients, note_count, message_count, last_message) in rows {
-        if current_key.as_deref() != Some(k.as_str()) {
-            groups.push(DuplicateCaseGroup {
-                cases: Vec::new(),
-                dismissed: false,
-            });
-            current_key = Some(k);
-        }
-        let filed_by = filed_by.filter(|n| !n.is_empty()).unwrap_or_default();
-        if let Some(group) = groups.last_mut() {
-            group.cases.push(DuplicateCase {
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
                 id,
                 name,
-                status: CaseStatus::from_slug(&status).unwrap_or(CaseStatus::Open),
+                status,
                 filed_by,
                 clients,
+                emails,
+                phones,
                 note_count,
                 message_count,
                 last_message,
-            });
+            )| {
+                let filed_by = filed_by.unwrap_or_default();
+                let mut names = vec![name_words(&name)];
+                names.extend(clients.iter().map(|client| name_words(client)));
+                CaseIdentity {
+                    names,
+                    emails,
+                    phones,
+                    case: DuplicateCase {
+                        id,
+                        name,
+                        status: CaseStatus::from_slug(&status).unwrap_or(CaseStatus::Open),
+                        filed_by,
+                        clients,
+                        note_count,
+                        message_count,
+                        last_message,
+                    },
+                }
+            },
+        )
+        .collect())
+}
+
+/// Why two cases look like the same client, if they do.
+fn case_match(a: &CaseIdentity, b: &CaseIdentity) -> Vec<MatchReason> {
+    let mut reasons = Vec::new();
+    if a.names
+        .iter()
+        .any(|x| b.names.iter().any(|y| names_match(x, y)))
+    {
+        reasons.push(MatchReason::Name);
+    }
+    if a.emails.iter().any(|e| b.emails.contains(e)) {
+        reasons.push(MatchReason::Email);
+    }
+    if a.phones.iter().any(|p| b.phones.contains(p)) {
+        reasons.push(MatchReason::Phone);
+    }
+    reasons
+}
+
+/// Groups of cases that may be for the same client: similar names (theirs or
+/// their clients'), or a client email or phone number in common.
+pub async fn case_groups() -> Result<Vec<DuplicateCaseGroup>, sqlx::Error> {
+    let cases = case_identities().await?;
+    let n = cases.len();
+    let mut pairs: HashMap<(usize, usize), Vec<MatchReason>> = HashMap::new();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let found = case_match(&cases[i], &cases[j]);
+            if !found.is_empty() {
+                pairs.insert((i, j), found);
+            }
         }
     }
+    let linked = |a: usize, b: usize| pairs.contains_key(&(a.min(b), a.max(b)));
 
-    Ok(groups)
+    // Every case in a group matches every other, so A like B and B like C doesn't
+    // put A with C; a case can be in more than one group.
+    let mut keys: Vec<(usize, usize)> = pairs.keys().copied().collect();
+    keys.sort_unstable();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, j) in keys {
+        if groups.iter().any(|g| g.contains(&i) && g.contains(&j)) {
+            continue;
+        }
+        let mut group = vec![i, j];
+        for k in 0..n {
+            if !group.contains(&k) && group.iter().all(|&m| linked(m, k)) {
+                group.push(k);
+            }
+        }
+        group.sort_unstable();
+        groups.push(group);
+    }
+    Ok(groups
+        .into_iter()
+        .map(|group| {
+            let mut reasons = BTreeSet::new();
+            for (x, &a) in group.iter().enumerate() {
+                for &b in &group[x + 1..] {
+                    reasons.extend(pairs[&(a, b)].iter().copied());
+                }
+            }
+            DuplicateCaseGroup {
+                reasons: reasons.into_iter().collect(),
+                cases: group.into_iter().map(|i| cases[i].case.clone()).collect(),
+                dismissed: false,
+            }
+        })
+        .collect())
+}
+
+/// Open cases whose name, or whose client's name, looks like `name`. Used to
+/// warn before a new case is created; `except` leaves out the case itself.
+pub async fn similar_cases(name: &str, except: &str) -> Result<Vec<DuplicateCase>, sqlx::Error> {
+    let words = name_words(name);
+    if words.len() < 2 {
+        return Ok(Vec::new());
+    }
+    Ok(case_identities()
+        .await?
+        .into_iter()
+        .filter(|identity| identity.case.id != except)
+        .filter(|identity| {
+            identity
+                .names
+                .iter()
+                .any(|other| names_match(&words, other))
+        })
+        .map(|identity| identity.case)
+        .take(10)
+        .collect())
+}
+
+/// For each case waiting for review, the other cases that may be for the same
+/// client, by name, email or phone. Requests with no match are left out.
+pub async fn pending_duplicates() -> Result<Vec<(String, Vec<DuplicateCase>)>, sqlx::Error> {
+    let cases = case_identities().await?;
+    Ok(cases
+        .iter()
+        .filter(|this| this.case.status == CaseStatus::PendingReview)
+        .filter_map(|this| {
+            let similar: Vec<DuplicateCase> = cases
+                .iter()
+                .filter(|other| {
+                    other.case.id != this.case.id && !case_match(this, other).is_empty()
+                })
+                .map(|other| other.case.clone())
+                .take(10)
+                .collect();
+            (!similar.is_empty()).then(|| (this.case.id.clone(), similar))
+        })
+        .collect())
 }
 
 /// Groups of two or more active contacts connected by a shared name, email

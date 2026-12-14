@@ -8,6 +8,7 @@ use crate::components::case_number::CaseNumber;
 use crate::server_fns::cases::{
     list_pending_case_requests, set_case_review_decision, CaseStatus, CaseSummary,
 };
+use crate::server_fns::duplicates::{pending_request_duplicates, DuplicateCase};
 use crate::server_fns::err_text;
 use crate::state::AppState;
 
@@ -18,6 +19,8 @@ pub fn CaseRequests(reload: RwSignal<u32>) -> impl IntoView {
     let loading = RwSignal::new(true);
     let load_error = RwSignal::new(None::<String>);
     let request_generation = RwSignal::new(0u64);
+    // Requests that look like a case already on file, keyed by request id.
+    let similar = RwSignal::new(Vec::<(String, Vec<DuplicateCase>)>::new());
 
     Effect::new(move |_| {
         reload.track();
@@ -36,8 +39,13 @@ pub fn CaseRequests(reload: RwSignal<u32>) -> impl IntoView {
                 Ok(list) => {
                     // Keep the badge honest against what is on screen.
                     state.cases_pending_review.set(list.len() as i64);
+                    let any = !list.is_empty();
                     items.set(list);
                     load_error.set(None);
+                    if any {
+                        // A failed check only means no warning, never a blocked review.
+                        similar.set(pending_request_duplicates().await.unwrap_or_default());
+                    }
                 }
                 Err(e) => load_error.set(Some(err_text(e))),
             }
@@ -66,7 +74,16 @@ pub fn CaseRequests(reload: RwSignal<u32>) -> impl IntoView {
             <div class="space-y-3">
                 {list
                     .into_iter()
-                    .map(|c| view! { <CaseRequestCard case=c reload=reload /> })
+                    .map(|c| {
+                        let matches = similar.with(|found| {
+                            found
+                                .iter()
+                                .find(|(id, _)| *id == c.id)
+                                .map(|(_, cases)| cases.clone())
+                                .unwrap_or_default()
+                        });
+                        view! { <CaseRequestCard case=c similar=matches reload=reload /> }
+                    })
                     .collect_view()}
             </div>
         }
@@ -76,7 +93,11 @@ pub fn CaseRequests(reload: RwSignal<u32>) -> impl IntoView {
 
 /// One case awaiting a decision, with the context needed to make it.
 #[component]
-fn CaseRequestCard(case: CaseSummary, reload: RwSignal<u32>) -> impl IntoView {
+fn CaseRequestCard(
+    case: CaseSummary,
+    similar: Vec<DuplicateCase>,
+    reload: RwSignal<u32>,
+) -> impl IntoView {
     let state = expect_context::<AppState>();
     let case_id = StoredValue::new(case.id.clone());
     let detail_href = format!("/admin/cases/{}", case.id);
@@ -131,6 +152,22 @@ fn CaseRequestCard(case: CaseSummary, reload: RwSignal<u32>) -> impl IntoView {
                 )>{CaseStatus::PendingReview.label()}</span>
             </div>
             <p class="mt-2 text-xs text-slate-400">"Client: " {case.owner_full_name()}</p>
+            {(!similar.is_empty()).then(|| view! {
+                <div class="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200" role="note">
+                    <p class="font-medium">"This may be a client who already has a case:"</p>
+                    <ul class="mt-1 space-y-0.5">
+                        {similar.into_iter().map(|other| view! {
+                            <li>
+                                <A href=format!("/admin/cases/{}", other.id) attr:class="underline hover:text-amber-100">
+                                    {other.name}
+                                </A>
+                                " (" {other.status.label()} ")"
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                    <p class="mt-1 text-amber-200/80">"If it's the same person, decline this one and point them to the existing case."</p>
+                </div>
+            })}
 
             {move || {
                 error.get().map(|msg| view! {

@@ -23,6 +23,7 @@ use crate::server_fns::capabilities::CaseCapability;
 use crate::server_fns::case_properties::{self, CaseProperty};
 use crate::server_fns::cases::{self, Case, CaseStatus, CaseSummary};
 use crate::server_fns::documents::{self, CaseDocument, CaseDocumentListing};
+use crate::server_fns::duplicates::{similar_cases, ExistingCaseMatches};
 use crate::server_fns::err_text;
 use crate::server_fns::users::{search_users, AccountRole, UserSummary};
 use crate::state::AppState;
@@ -463,6 +464,10 @@ pub fn NewCasePage() -> impl IntoView {
     let name = RwSignal::new(String::new());
     let status = RwSignal::new(CaseStatus::Open.slug().to_string());
     let error = RwSignal::new(String::new());
+    // Cases that look like this client's, shown once before creating; a second
+    // click on the same name creates it anyway.
+    let similar = RwSignal::new(None::<ExistingCaseMatches>);
+    let warned_for = RwSignal::new(None::<String>);
 
     let input_class = "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40";
     let label_class = "block text-xs font-medium text-slate-400";
@@ -475,7 +480,22 @@ pub fn NewCasePage() -> impl IntoView {
                 let status =
                     CaseStatus::from_slug(&status.get_untracked()).unwrap_or(CaseStatus::Open);
                 let name_val = name.get_untracked();
+                let is_staff = state
+                    .role()
+                    .is_some_and(|role| role.has_volunteer_privileges());
                 spawn_local(async move {
+                    let already_warned =
+                        warned_for.get_untracked().as_deref() == Some(name_val.as_str());
+                    if is_staff && !already_warned {
+                        // A failed check only means no warning, never a blocked case.
+                        if let Ok(found) = similar_cases(name_val.clone()).await {
+                            if found.count > 0 {
+                                warned_for.set(Some(name_val));
+                                similar.set(Some(found));
+                                return;
+                            }
+                        }
+                    }
                     match cases::create_case(name_val, status).await {
                         // Straight into the intake questionnaire: creating the
                         // case is the start of intake, not a separate errand to
@@ -503,9 +523,46 @@ pub fn NewCasePage() -> impl IntoView {
                             placeholder="e.g. Rivera custody support"
                             required
                             prop:value=move || name.get()
-                            on:input=move |ev| name.set(event_target_value(&ev))
+                            on:input=move |ev| {
+                                name.set(event_target_value(&ev));
+                                similar.set(None);
+                                warned_for.set(None);
+                            }
                         />
                     </div>
+                    {move || similar.get().map(|found| {
+                        let listed = !found.cases.is_empty();
+                        view! {
+                        <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200" role="alert">
+                            <p class="font-medium">
+                                {if found.count == 1 {
+                                    "This client may already have a case:".to_string()
+                                } else {
+                                    format!("This client may already have one of these {} cases:", found.count)
+                                }}
+                            </p>
+                            {listed.then(|| view! {
+                                <ul class="mt-1 space-y-0.5 text-xs">
+                                    {found.cases.into_iter().map(|other| view! {
+                                        <li>
+                                            <A href=format!("/admin/cases/{}", other.id) attr:class="underline hover:text-amber-100">
+                                                {other.name}
+                                            </A>
+                                            " (" {other.status.label()} ")"
+                                        </li>
+                                    }).collect_view()}
+                                </ul>
+                            })}
+                            <p class="mt-1 text-xs text-amber-200/80">
+                                {if listed {
+                                    "Open it instead if it's the same person. If it's a different person, click Create anyway."
+                                } else {
+                                    "Check with an admin before creating another one. If it's a different person, click Create anyway."
+                                }}
+                            </p>
+                        </div>
+                        }
+                    })}
                     <Show when=move || {
                         state.role().is_some_and(|role| role.has_volunteer_privileges())
                     }>
@@ -550,7 +607,7 @@ pub fn NewCasePage() -> impl IntoView {
                             on:click=submit
                             class="rounded-full bg-primary-500 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-600"
                         >
-                            "Create case"
+                            {move || if similar.with(Option::is_some) { "Create anyway" } else { "Create case" }}
                         </button>
                         <A
                             href="/cases"

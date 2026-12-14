@@ -1,5 +1,6 @@
-//! Possible duplicate records: cases that share a name, and contacts that share
-//! a name, email address, or phone number.
+//! Possible duplicate records: cases that may be for the same client (similar
+//! names, or a client email or phone in common), and contacts that share a name,
+//! email address, or phone number.
 //!
 //! Nothing is merged automatically: two people can genuinely share a name, so a
 //! site admin chooses which contact to keep and confirms a merge after seeing a
@@ -32,9 +33,12 @@ pub struct DuplicateCase {
     pub last_message: Option<String>,
 }
 
-/// Cases whose names match once case and spacing are ignored.
+/// Cases that may be for the same client.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DuplicateCaseGroup {
+    /// What linked them: a similar name, a client email, or a client phone.
+    #[serde(default)]
+    pub reasons: Vec<MatchReason>,
     pub cases: Vec<DuplicateCase>,
     /// Someone marked this exact set of cases as not duplicates.
     #[serde(default)]
@@ -63,6 +67,61 @@ impl MatchReason {
             Self::Phone => "Same phone number",
         }
     }
+
+    /// The label for a group of cases, which match on similar client names.
+    pub fn case_label(self) -> &'static str {
+        match self {
+            Self::Name => "Similar name",
+            Self::Email => "Same client email",
+            Self::Phone => "Same client phone",
+        }
+    }
+}
+
+/// Cases that may already exist for the client of a case about to be created.
+/// Volunteers who can't see every case get only the count, not the names.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ExistingCaseMatches {
+    pub count: usize,
+    pub cases: Vec<DuplicateCase>,
+}
+
+/// Before a staff member creates a case, the existing cases whose name or
+/// client's name looks like `name`. Clients get nothing.
+#[server(prefix = "/api")]
+pub async fn similar_cases(name: String) -> Result<ExistingCaseMatches, ServerFnError> {
+    use crate::server::db::duplicates;
+    use crate::server::permissions::require_user;
+
+    let user = require_user().await?;
+    if !user.role.has_volunteer_privileges() {
+        return Ok(ExistingCaseMatches::default());
+    }
+    let cases = duplicates::similar_cases(&name, "")
+        .await
+        .map_err(ServerFnError::new)?;
+    Ok(ExistingCaseMatches {
+        count: cases.len(),
+        cases: if user.role.has_operations_admin_permissions() {
+            cases
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+/// For each case waiting for review, the cases that may be for the same client.
+#[server(prefix = "/api")]
+pub async fn pending_request_duplicates() -> Result<Vec<(String, Vec<DuplicateCase>)>, ServerFnError>
+{
+    use crate::server::db::duplicates;
+    use crate::server::permissions::{require_operations_admin, require_user};
+
+    let user = require_user().await?;
+    require_operations_admin(&user)?;
+    duplicates::pending_duplicates()
+        .await
+        .map_err(ServerFnError::new)
 }
 
 /// One contact in a group of contacts that may be the same person.

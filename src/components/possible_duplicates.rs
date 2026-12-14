@@ -116,7 +116,7 @@ pub fn PossibleDuplicates() -> impl IntoView {
                 <div>
                     <h2 class="text-base font-semibold text-slate-100">"Possible duplicates"</h2>
                     <p class="mt-1 text-sm text-slate-400">
-                        "Cases with the same name, and contacts that share a name, email, or phone number. Nothing changes until you confirm. Site admins can merge duplicate contacts here; for cases, open each record, decide which one to keep, then withdraw the extra one. If they are different people, mark the group as not duplicates."
+                        "Cases that may be for the same client (similar names, or the same client email or phone), and contacts that share a name, email, or phone number. Declined and withdrawn cases aren't checked. Nothing changes until you confirm. Site admins can merge duplicate contacts here; for cases, open each record, decide which one to keep, then withdraw the extra one. If they are different people, mark the group as not duplicates."
                     </p>
                 </div>
                 <button
@@ -144,10 +144,10 @@ fn CaseGroups(
 ) -> impl IntoView {
     let count = found.case_groups.len();
     let heading = if count == 0 {
-        "No cases share a name.".to_string()
+        "No cases look like the same client.".to_string()
     } else {
         format!(
-            "{} with the same name{}",
+            "{} that may be the same client{}",
             plural(count as i64, "group of cases", "groups of cases"),
             if found.case_groups_truncated {
                 format!(" (showing the first {MAX_GROUPS})")
@@ -165,7 +165,19 @@ fn CaseGroups(
                 .map(|group| {
                     let ids = group.ids();
                     let dismissed = group.dismissed;
-                    let label = if dismissed { "Marked as not duplicates" } else { "Same name" };
+                    let reasons = group
+                        .reasons
+                        .iter()
+                        .map(|reason| reason.case_label())
+                        .collect::<Vec<_>>()
+                        .join(" \u{b7} ");
+                    let label = if dismissed {
+                        "Marked as not duplicates".to_string()
+                    } else if reasons.is_empty() {
+                        "Similar name".to_string()
+                    } else {
+                        reasons
+                    };
                     view! {
                         <div class="rounded-card border border-slate-800 bg-slate-900 shadow-card">
                             <GroupBar
