@@ -12,7 +12,8 @@ use crate::components::loading::Loading;
 use crate::server_fns::admin_requests::AdminRequestKind;
 use crate::server_fns::err_text;
 use crate::server_fns::users::{
-    list_user_directory_page, load_admin_user, User, UserDirectoryItem, UserDirectoryRoleGroup,
+    list_user_directory_page, load_admin_user, Activity, User, UserDirectoryItem,
+    UserDirectoryRoleGroup,
 };
 use crate::state::AppState;
 
@@ -181,6 +182,8 @@ pub fn ManageUsers(
 
     let query = RwSignal::new(initial_search.clone());
     let debounced_query = RwSignal::new(initial_search);
+    // Narrows the Volunteers and Other sections; clients carry no activity label.
+    let activity = RwSignal::new(None::<Activity>);
 
     let volunteers = RwSignal::new(Vec::<UserDirectoryItem>::new());
     let volunteer_total = RwSignal::new(0i64);
@@ -213,6 +216,7 @@ pub fn ManageUsers(
     Effect::new(move |_| {
         let count = volunteer_window.get();
         let search = debounced_query.get();
+        let wanted = activity.get();
         reload.track();
         if !state.has_operations_admin_permissions() {
             return;
@@ -221,8 +225,14 @@ pub fn ManageUsers(
         volunteer_generation.update(|generation| *generation += 1);
         let generation = volunteer_generation.get_untracked();
         spawn_local(async move {
-            let response =
-                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Volunteer).await;
+            let response = list_user_directory_page(
+                0,
+                count,
+                search,
+                UserDirectoryRoleGroup::Volunteer,
+                wanted,
+            )
+            .await;
             if volunteer_generation.get_untracked() != generation {
                 return;
             }
@@ -250,7 +260,8 @@ pub fn ManageUsers(
         let generation = client_generation.get_untracked();
         spawn_local(async move {
             let response =
-                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Client).await;
+                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Client, None)
+                    .await;
             if client_generation.get_untracked() != generation {
                 return;
             }
@@ -269,6 +280,7 @@ pub fn ManageUsers(
     Effect::new(move |_| {
         let count = other_window.get();
         let search = debounced_query.get();
+        let wanted = activity.get();
         reload.track();
         if !state.has_operations_admin_permissions() {
             return;
@@ -278,7 +290,8 @@ pub fn ManageUsers(
         let generation = other_generation.get_untracked();
         spawn_local(async move {
             let response =
-                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Other).await;
+                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Other, wanted)
+                    .await;
             if other_generation.get_untracked() != generation {
                 return;
             }
@@ -305,9 +318,14 @@ pub fn ManageUsers(
         deactivated_generation.update(|generation| *generation += 1);
         let generation = deactivated_generation.get_untracked();
         spawn_local(async move {
-            let response =
-                list_user_directory_page(0, count, search, UserDirectoryRoleGroup::Deactivated)
-                    .await;
+            let response = list_user_directory_page(
+                0,
+                count,
+                search,
+                UserDirectoryRoleGroup::Deactivated,
+                None,
+            )
+            .await;
             if deactivated_generation.get_untracked() != generation {
                 return;
             }
@@ -389,6 +407,30 @@ pub fn ManageUsers(
                             on_search(value);
                         }
                     />
+                </div>
+                <div>
+                    <label for="admin-user-activity" class="block text-sm font-medium text-slate-200">
+                        "Volunteers and admins"
+                    </label>
+                    <select
+                        id="admin-user-activity"
+                        class="mt-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40"
+                        on:change=move |event| {
+                            volunteer_window.set(PAGE_SIZE);
+                            other_window.set(PAGE_SIZE);
+                            activity.set(Activity::from_slug(&event_target_value(&event)));
+                        }
+                    >
+                        <option value="" selected=move || activity.get().is_none()>"Active and inactive"</option>
+                        <option value="active" selected=move || activity.get() == Some(Activity::Active)>"Active only"</option>
+                        <option value="inactive" selected=move || activity.get() == Some(Activity::Inactive)>"Inactive only"</option>
+                    </select>
+                    <p class="mt-1 text-xs text-slate-500">
+                        {format!(
+                            "Inactive means no CRM sign-in or use in the last {} days. It doesn't change anyone's access.",
+                            crate::server_fns::users::ACTIVE_WITHIN_DAYS,
+                        )}
+                    </p>
                 </div>
             </section>
 
@@ -512,6 +554,15 @@ fn UserDirectorySection(
                         </span>
                     }
                 });
+                let activity_badge = user.activity.map(|activity| {
+                    let class = badge(activity.badge_classes());
+                    let title = activity.explain(&user.last_active);
+                    view! {
+                        <span class=class title=title.clone() aria-label=format!("{}. {title}", activity.label())>
+                            {activity.label()}
+                        </span>
+                    }
+                });
                 let is_you = user.id == actor_user_id;
                 view! {
                     <article class="rounded-lg border border-slate-800 bg-slate-950 p-4">
@@ -520,6 +571,7 @@ fn UserDirectorySection(
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p class="font-semibold text-slate-100">{name}</p>
                                     <span class=role_badge>{user.role.label()}</span>
+                                    {activity_badge}
                                     {agreement_badge}
                                     {is_you.then(|| view! {
                                         <span class="inline-flex items-center rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">

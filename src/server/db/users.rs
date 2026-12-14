@@ -5,8 +5,8 @@ use crate::server_fns::capabilities::{CaseAssignment, CaseCapability};
 use crate::server_fns::pagination::Page;
 use crate::server_fns::profile::ProfileEdit;
 use crate::server_fns::users::{
-    AccountRole, AgreementStatus, User, UserDirectoryItem, UserDirectoryRoleGroup,
-    VolunteerListItem,
+    AccountRole, Activity, AgreementStatus, User, UserDirectoryItem, UserDirectoryRoleGroup,
+    VolunteerListItem, ACTIVE_WITHIN_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -52,6 +52,8 @@ struct DirectoryRow {
     agreement_version: Option<String>,
     assignment_count: i64,
     assignment_capabilities: Option<Vec<String>>,
+    active: Option<bool>,
+    last_active: Option<String>,
 }
 
 impl DirectoryRow {
@@ -79,8 +81,63 @@ impl DirectoryRow {
                 assignment_count,
                 self.assignment_capabilities.as_deref().unwrap_or(&[]),
             ),
+            activity: role
+                .has_volunteer_privileges()
+                .then(|| activity_of(self.active)),
+            last_active: self.last_active.unwrap_or_default(),
         })
     }
+}
+
+/// SQL for whether `u` used the CRM within [`ACTIVE_WITHIN_DAYS`].
+fn active_sql() -> String {
+    format!("COALESCE(u.last_active_at > now() - interval '{ACTIVE_WITHIN_DAYS} days', false)")
+}
+
+/// SQL for `u`'s last CRM use as "Mon D, YYYY" in Eastern time.
+const LAST_ACTIVE_SQL: &str =
+    "to_char(u.last_active_at AT TIME ZONE 'America/New_York', 'FMMon FMDD, YYYY')";
+
+fn activity_of(active: Option<bool>) -> Activity {
+    if active.unwrap_or(false) {
+        Activity::Active
+    } else {
+        Activity::Inactive
+    }
+}
+
+/// Record that a user is using the CRM. Writes at most once an hour per user
+/// per server, so busy pages don't add a write to every request.
+pub fn note_activity(user_id: &str) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static SEEN: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    let now = Instant::now();
+    {
+        let mut seen = SEEN
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if seen
+            .get(user_id)
+            .is_some_and(|last| now.duration_since(*last) < Duration::from_secs(3600))
+        {
+            return;
+        }
+        seen.insert(user_id.to_string(), now);
+    }
+    let user_id = user_id.to_string();
+    tokio::spawn(async move {
+        if let Err(e) = sqlx::query("UPDATE users SET last_active_at = now() WHERE id = $1")
+            .bind(&user_id)
+            .execute(pool())
+            .await
+        {
+            tracing::warn!("could not record activity for {user_id}: {e}");
+        }
+    });
 }
 
 fn escaped_like_pattern(search: &str) -> Option<String> {
@@ -1158,12 +1215,21 @@ pub async fn directory_page(
     limit: i64,
     search: &str,
     role_group: UserDirectoryRoleGroup,
+    activity: Option<Activity>,
     current_version: &str,
 ) -> Result<Page<UserDirectoryItem>, sqlx::Error> {
     let limit = limit.clamp(1, 1_000);
     let offset = offset.max(0);
     let pattern = escaped_like_pattern(search);
     let role_filter = directory_role_filter(role_group);
+    let active = active_sql();
+    // Only staff accounts carry the label, so the filter keeps staff roles only.
+    let staff = AccountRole::STAFF_ROLES_SQL;
+    let activity_filter = match activity {
+        None => "true".to_string(),
+        Some(Activity::Active) => format!("(u.role IN {staff} AND {active})"),
+        Some(Activity::Inactive) => format!("(u.role IN {staff} AND NOT {active})"),
+    };
 
     // A volunteer's role (e.g. "Legal Intern"), their skills and areas of focus
     // (e.g. "mental health") and their ticked specialties (e.g. "Legal") match
@@ -1180,16 +1246,20 @@ pub async fn directory_page(
                                  OR rv.skills_focus ILIKE $1
                                  OR array_to_string(rv.specialties, ', ') ILIKE $1)))";
 
-    let count_sql = format!("SELECT count(*) FROM users u WHERE {role_filter} AND {SEARCH}");
+    let count_sql = format!(
+        "SELECT count(*) FROM users u WHERE {role_filter} AND {SEARCH} AND {activity_filter}"
+    );
     let page_sql = format!(
         "SELECT u.id, u.first_name, u.last_name, u.email, u.role,
                 v.agreement_version,
                 COUNT(DISTINCT ca.case_id)::bigint AS assignment_count,
-                array_agg(DISTINCT ca.capability) FILTER (WHERE ca.capability IS NOT NULL) AS assignment_capabilities
+                array_agg(DISTINCT ca.capability) FILTER (WHERE ca.capability IS NOT NULL) AS assignment_capabilities,
+                {active} AS active,
+                {LAST_ACTIVE_SQL} AS last_active
          FROM users u
          LEFT JOIN volunteers v ON v.user_id = u.id
          LEFT JOIN case_assignments ca ON ca.user_id = u.id
-         WHERE {role_filter} AND {SEARCH}
+         WHERE {role_filter} AND {SEARCH} AND {activity_filter}
          GROUP BY u.id, u.first_name, u.last_name, u.email, u.role, v.agreement_version
          ORDER BY u.last_name, u.first_name, u.id
          LIMIT $2 OFFSET $3"
@@ -1230,6 +1300,8 @@ pub async fn volunteers_page(
 
     let pattern = escaped_like_pattern(search);
 
+    let active = active_sql();
+
     // A NULL pattern (no search term) matches every volunteer.
     const FILTER: &str = "WHERE u.role = 'volunteer'
            AND ($1::text IS NULL
@@ -1241,7 +1313,9 @@ pub async fn volunteers_page(
     let count_sql = format!("SELECT count(*) FROM users u {FILTER}");
     let page_sql = format!(
         "SELECT u.id, u.first_name, u.last_name, u.email,
-                COALESCE(v.agreement_version, '') AS agreement_version
+                COALESCE(v.agreement_version, '') AS agreement_version,
+                {active} AS active,
+                COALESCE({LAST_ACTIVE_SQL}, '') AS last_active
          FROM users u
          LEFT JOIN volunteers v ON v.user_id = u.id
          {FILTER} ORDER BY u.last_name, u.first_name, u.id LIMIT $2 OFFSET $3"
@@ -1250,26 +1324,31 @@ pub async fn volunteers_page(
     let total_fut = sqlx::query_scalar::<_, i64>(&count_sql)
         .bind(&pattern)
         .fetch_one(pool());
-    let rows_fut = sqlx::query_as::<_, (String, String, String, String, String)>(&page_sql)
-        .bind(&pattern)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(pool());
+    let rows_fut =
+        sqlx::query_as::<_, (String, String, String, String, String, bool, String)>(&page_sql)
+            .bind(&pattern)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(pool());
     let (total, rows) = tokio::try_join!(total_fut, rows_fut)?;
 
     let items = rows
         .into_iter()
         .map(
-            |(id, first_name, last_name, email, agreement_version)| VolunteerListItem {
-                id,
-                first_name,
-                last_name,
-                email,
-                agreement: if agreement_version == current_version {
-                    AgreementStatus::Completed
-                } else {
-                    AgreementStatus::Outstanding
-                },
+            |(id, first_name, last_name, email, agreement_version, active, last_active)| {
+                VolunteerListItem {
+                    id,
+                    first_name,
+                    last_name,
+                    email,
+                    agreement: if agreement_version == current_version {
+                        AgreementStatus::Completed
+                    } else {
+                        AgreementStatus::Outstanding
+                    },
+                    activity: Some(activity_of(Some(active))),
+                    last_active,
+                }
             },
         )
         .collect();

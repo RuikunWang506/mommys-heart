@@ -24,6 +24,9 @@ pub struct ContactMailFilters {
     /// because `all_matching` snapshots this struct and re-runs it at send time.
     #[serde(default)]
     pub property_filters: Vec<PropertyFilter>,
+    /// Only volunteers and admins who have (or haven't) used the CRM recently.
+    #[serde(default)]
+    pub activity: Option<crate::server_fns::users::Activity>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -33,6 +36,8 @@ pub struct ContactMailCandidate {
     pub email: String,
     pub organization: String,
     pub types: Vec<ContactType>,
+    #[serde(default)]
+    pub activity: Option<crate::server_fns::users::Activity>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

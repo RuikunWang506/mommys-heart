@@ -193,6 +193,61 @@ impl AgreementStatus {
     }
 }
 
+/// Days without CRM use after which a volunteer or admin counts as inactive.
+pub const ACTIVE_WITHIN_DAYS: i64 = 30;
+
+/// Whether a volunteer or admin has used the CRM in the last
+/// [`ACTIVE_WITHIN_DAYS`] days. Shown beside their name and offered as a filter;
+/// it never changes what they can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Activity {
+    Active,
+    Inactive,
+}
+
+impl Activity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Activity::Active => "Active",
+            Activity::Inactive => "Inactive",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Activity::Active => "active",
+            Activity::Inactive => "inactive",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        match slug {
+            "active" => Some(Activity::Active),
+            "inactive" => Some(Activity::Inactive),
+            _ => None,
+        }
+    }
+
+    pub fn badge_classes(self) -> &'static str {
+        match self {
+            Activity::Active => "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30",
+            Activity::Inactive => "bg-slate-700/40 text-slate-300 ring-1 ring-slate-600",
+        }
+    }
+
+    /// The hover text for the label, from the last-used date ("" when never).
+    pub fn explain(self, last_active: &str) -> String {
+        match (self, last_active.is_empty()) {
+            (_, false) => format!("Last used the CRM on {last_active}"),
+            (Activity::Active, true) => "Used the CRM recently".to_string(),
+            (Activity::Inactive, true) => {
+                format!("No CRM sign-in recorded in the last {ACTIVE_WITHIN_DAYS} days")
+            }
+        }
+    }
+}
+
 /// One row of the admin "Volunteers" list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VolunteerListItem {
@@ -201,6 +256,11 @@ pub struct VolunteerListItem {
     pub last_name: String,
     pub email: String,
     pub agreement: AgreementStatus,
+    #[serde(default)]
+    pub activity: Option<Activity>,
+    /// When they last used the CRM, as "Mon D, YYYY"; "" when never recorded.
+    #[serde(default)]
+    pub last_active: String,
 }
 
 impl VolunteerListItem {
@@ -255,6 +315,12 @@ pub struct UserDirectoryItem {
     pub assignment_count: i64,
     /// Concise human-readable summary of that access.
     pub assignment_summary: String,
+    /// Volunteers and admins only; clients and retired accounts have none.
+    #[serde(default)]
+    pub activity: Option<Activity>,
+    /// When they last used the CRM, as "Mon D, YYYY"; "" when never recorded.
+    #[serde(default)]
+    pub last_active: String,
 }
 
 impl UserDirectoryItem {
@@ -402,6 +468,7 @@ pub async fn list_user_directory_page(
     limit: i64,
     search: String,
     role_group: UserDirectoryRoleGroup,
+    #[server(default)] activity: Option<Activity>,
 ) -> Result<Page<UserDirectoryItem>, ServerFnError> {
     use crate::server::db::users;
     use crate::server::permissions::{require_operations_admin, require_user};
@@ -413,6 +480,7 @@ pub async fn list_user_directory_page(
         limit,
         &search,
         role_group,
+        activity,
         crate::helpers::volunteer_terms::VOLUNTEER_AGREEMENT_VERSION,
     )
     .await

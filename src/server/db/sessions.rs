@@ -28,6 +28,11 @@ pub async fn create(user_id: &str) -> Result<String, sqlx::Error> {
         .bind(expires_at)
         .execute(pool())
         .await?;
+    // A sign-in is activity too, even if no other page is opened afterwards.
+    sqlx::query("UPDATE users SET last_active_at = now() WHERE id = $1")
+        .bind(user_id)
+        .execute(pool())
+        .await?;
     Ok(raw)
 }
 

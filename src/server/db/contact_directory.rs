@@ -16,6 +16,32 @@ use crate::server_fns::contacts::{ContactInput as PersonInput, ContactType};
 use crate::server_fns::organizations::{OrganizationInput, OrganizationKind};
 use crate::server_fns::pagination::Page;
 use crate::server_fns::property_filters::{PropertyFilter, PropertySubject};
+use crate::server_fns::users::{AccountRole, Activity, ACTIVE_WITHIN_DAYS};
+
+/// Whether the contact's linked staff account used the CRM within
+/// [`ACTIVE_WITHIN_DAYS`]; NULL for clients and contacts without an account.
+fn active_sql() -> String {
+    format!(
+        "CASE WHEN u.role IN {staff}
+              THEN COALESCE(u.last_active_at > now() - interval '{ACTIVE_WITHIN_DAYS} days', false)
+         END",
+        staff = AccountRole::STAFF_ROLES_SQL,
+    )
+}
+
+fn activity_columns() -> String {
+    format!(
+        "{active} AS active,
+         CASE WHEN u.role IN {staff}
+              THEN to_char(u.last_active_at AT TIME ZONE 'America/New_York', 'FMMon FMDD, YYYY')
+         END AS last_active",
+        active = active_sql(),
+        staff = AccountRole::STAFF_ROLES_SQL,
+    )
+}
+
+/// Admins see the account projection; everyone else gets no activity at all.
+const SAFE_ACTIVITY_COLUMNS: &str = "NULL::boolean AS active, NULL::text AS last_active";
 
 const STAMP: &str = "%Y-%m-%d %H:%M";
 
@@ -119,6 +145,8 @@ struct ContactRow {
     category_name: Option<String>,
     parent_id: Option<String>,
     parent_name: Option<String>,
+    active: Option<bool>,
+    last_active: Option<String>,
 }
 
 fn stamp(at: chrono::DateTime<chrono::Utc>) -> String {
@@ -154,6 +182,14 @@ fn fold_contacts(rows: Vec<ContactRow>) -> Vec<Contact> {
                 archived: row.archived,
                 has_account: row.has_account,
                 updated_at: stamp(row.updated_at),
+                activity: row.active.map(|active| {
+                    if active {
+                        Activity::Active
+                    } else {
+                        Activity::Inactive
+                    }
+                }),
+                last_active: row.last_active.clone().unwrap_or_default(),
                 filtered_properties: Vec::new(),
             });
             index
@@ -320,6 +356,7 @@ pub async fn search_page(
     organization_id: &str,
     include_archived: bool,
     filters: &[PropertyFilter],
+    activity: Option<Activity>,
     offset: i64,
     limit: i64,
     include_account_projection: bool,
@@ -346,6 +383,17 @@ pub async fn search_page(
     let category_search_sql = property_filters::category_keyword_match_sql("c.id", 2);
     let property_filter_sql = property_filters::predicate_sql(PropertySubject::Contact, "c.id", 7);
     let filters_json = property_filters::to_json(filters);
+    // Activity is account data, so the filter is ignored for viewers who can't see it.
+    let active = active_sql();
+    let activity_slug = match activity {
+        Some(activity) if include_account_projection => activity.slug(),
+        _ => "",
+    };
+    let activity_cols = if include_account_projection {
+        activity_columns()
+    } else {
+        SAFE_ACTIVITY_COLUMNS.to_string()
+    };
     let filter = format!(
         "WHERE (
              $1 = '' OR c.first_name ILIKE $2 OR c.last_name ILIKE $2
@@ -370,7 +418,8 @@ pub async fn search_page(
          AND ($4 = '' OR $4 = ANY(c.types))
          AND ($5 = '' OR c.organization_id = $5)
          AND ($6 OR NOT c.archived)
-         {property_filter_sql}"
+         {property_filter_sql}
+         AND ($8 = '' OR ({active}) = ($8 = 'active'))"
     );
     let base = "FROM contacts c
                 LEFT JOIN organizations o ON o.id = c.organization_id
@@ -379,7 +428,7 @@ pub async fn search_page(
     let ids_sql = format!(
         "SELECT c.id {base} {filter}
          ORDER BY lower(c.last_name), lower(c.first_name), lower(coalesce(o.name, '')), c.id
-         LIMIT $8 OFFSET $9"
+         LIMIT $9 OFFSET $10"
     );
 
     let contact_type = contact_type.map(ContactType::slug).unwrap_or_default();
@@ -391,6 +440,7 @@ pub async fn search_page(
         .bind(organization_id)
         .bind(include_archived)
         .bind(&filters_json)
+        .bind(activity_slug)
         .fetch_one(pool());
     let ids_fut = sqlx::query_scalar::<_, String>(&ids_sql)
         .bind(query)
@@ -400,6 +450,7 @@ pub async fn search_page(
         .bind(organization_id)
         .bind(include_archived)
         .bind(&filters_json)
+        .bind(activity_slug)
         .bind(limit)
         .bind(offset)
         .fetch_all(pool());
@@ -412,7 +463,7 @@ pub async fn search_page(
     }
 
     let rows = sqlx::query_as::<_, ContactRow>(&format!(
-        "SELECT {directory_columns}
+        "SELECT {directory_columns}, {activity_cols}
          {DIRECTORY_JOINS}
          WHERE c.id = ANY($1::text[])
          ORDER BY lower(c.last_name), lower(c.first_name), lower(coalesce(o.name, '')),
@@ -437,13 +488,13 @@ pub async fn get(
     contact_id: &str,
     include_account_projection: bool,
 ) -> Result<Option<ContactDetails>, sqlx::Error> {
-    let directory_columns = if include_account_projection {
-        DIRECTORY_COLUMNS
+    let (directory_columns, activity_cols) = if include_account_projection {
+        (DIRECTORY_COLUMNS, activity_columns())
     } else {
-        SAFE_DIRECTORY_COLUMNS
+        (SAFE_DIRECTORY_COLUMNS, SAFE_ACTIVITY_COLUMNS.to_string())
     };
     let rows = sqlx::query_as::<_, ContactRow>(&format!(
-        "SELECT {directory_columns}
+        "SELECT {directory_columns}, {activity_cols}
          {DIRECTORY_JOINS}
          WHERE c.id = $1
          ORDER BY category.name"

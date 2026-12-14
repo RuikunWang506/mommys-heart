@@ -70,6 +70,7 @@ async fn download(
     let include_archived = get("archived") == "1";
     let filters = property_filters::clean(property_filters::decode(&get("props")));
     let include_account_projection = user.role.has_operations_admin_permissions();
+    let activity = crate::server_fns::users::Activity::from_slug(&get("active"));
 
     let mut contacts: Vec<Contact> = Vec::new();
     loop {
@@ -80,6 +81,7 @@ async fn download(
             &organization_id,
             include_archived,
             &filters,
+            activity,
             contacts.len() as i64,
             PAGE,
             include_account_projection,

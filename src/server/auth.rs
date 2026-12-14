@@ -188,6 +188,7 @@ where
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::UNAUTHORIZED)?;
+        users::note_activity(&user.id);
 
         Ok(AuthUser(user))
     }

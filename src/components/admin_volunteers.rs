@@ -92,10 +92,25 @@ pub fn VolunteersTab(
                     "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
                     v.agreement.badge_classes(),
                 );
+                let activity_badge = v.activity.map(|activity| {
+                    let class = format!(
+                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
+                        activity.badge_classes(),
+                    );
+                    let title = activity.explain(&v.last_active);
+                    view! {
+                        <span class=class title=title.clone() aria-label=format!("{}. {title}", activity.label())>
+                            {activity.label()}
+                        </span>
+                    }
+                });
                 view! {
                     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 last:border-b-0">
                         <div class="min-w-0">
-                            <ProfileLink user_id=v.id name=name />
+                            <div class="flex flex-wrap items-center gap-2">
+                                <ProfileLink user_id=v.id name=name />
+                                {activity_badge}
+                            </div>
                             <p class="truncate text-xs text-slate-500">{v.email}</p>
                         </div>
                         <span class=badge_class>{v.agreement.label()}</span>

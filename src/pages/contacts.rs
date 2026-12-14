@@ -27,6 +27,7 @@ use crate::server_fns::organizations::list_organization_options;
 use crate::server_fns::property_filters::{
     self, PropertyFacetScope, PropertyFilter, PropertySubject,
 };
+use crate::server_fns::users::{Activity, ACTIVE_WITHIN_DAYS};
 use crate::state::AppState;
 
 pub(crate) const INPUT: &str = "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40";
@@ -837,6 +838,8 @@ fn ContactsDirectory() -> impl IntoView {
     // Importing writes records wholesale, so it needs the admin gate the mail
     // tool has rather than the bulk-edit one.
     let can_import = can_send_mail;
+    // Activity comes from the linked account, which only admins can see.
+    let can_see_activity = state.has_operations_admin_permissions();
 
     // Seed every filter from the query string, so a shared link opens the view
     // its sender was looking at.
@@ -852,6 +855,7 @@ fn ContactsDirectory() -> impl IntoView {
         .filter(|id| !id.is_empty())
         .collect();
     let initial_archived = initial.get("archived").as_deref() == Some("1");
+    let initial_activity = Activity::from_slug(&initial.get("active").unwrap_or_default());
     let initial_properties = property_filters::decode(&initial.get("props").unwrap_or_default());
     drop(initial);
 
@@ -864,6 +868,7 @@ fn ContactsDirectory() -> impl IntoView {
     let contact_type = RwSignal::new(initial_type);
     let organization_id = RwSignal::new(initial_organization);
     let include_archived = RwSignal::new(initial_archived);
+    let activity = RwSignal::new(initial_activity);
     let property_filters = RwSignal::new(initial_properties);
     let organizations = RwSignal::new(Vec::<(String, String)>::new());
     let search_generation = RwSignal::new(0u64);
@@ -920,6 +925,9 @@ fn ContactsDirectory() -> impl IntoView {
         if include_archived.get() {
             parts.push("archived=1".to_string());
         }
+        if let Some(activity) = activity.get() {
+            parts.push(format!("active={}", activity.slug()));
+        }
         parts.join("&")
     });
     let export_href = move || {
@@ -958,6 +966,7 @@ fn ContactsDirectory() -> impl IntoView {
         let selected_type = ContactType::from_slug(&contact_type.get());
         let selected_organization = organization_id.get();
         let archived = include_archived.get();
+        let wanted_activity = activity.get();
         let properties = property_filters.get();
         let page_offset = offset.get();
         reload.track();
@@ -974,6 +983,7 @@ fn ContactsDirectory() -> impl IntoView {
                 properties,
                 page_offset,
                 50,
+                wanted_activity,
             )
             .await
             {
@@ -1078,6 +1088,18 @@ fn ContactsDirectory() -> impl IntoView {
                     .join(" at ");
                 let archived = contact.archived;
                 let has_account = contact.has_account;
+                let activity_badge = contact.activity.map(|activity| {
+                    let title = activity.explain(&contact.last_active);
+                    view! {
+                        <span
+                            class=format!("rounded-full px-2 py-0.5 text-[0.68rem] {}", activity.badge_classes())
+                            title=title.clone()
+                            aria-label=format!("{}. {title}", activity.label())
+                        >
+                            {activity.label()}
+                        </span>
+                    }
+                });
                 let type_badges = contact
                     .types
                     .iter()
@@ -1114,6 +1136,7 @@ fn ContactsDirectory() -> impl IntoView {
                         <div class="mt-1 flex flex-wrap gap-1">
                             {archived.then(|| view! { <span class="rounded-full bg-slate-700/40 px-2 py-0.5 text-[0.68rem] text-slate-300">"Archived"</span> })}
                             {has_account.then(|| view! { <span class="rounded-full bg-primary-500/15 px-2 py-0.5 text-[0.68rem] text-primary-300">"Has account"</span> })}
+                            {activity_badge}
                             {type_badges}
                         </div>
 
@@ -1263,6 +1286,25 @@ fn ContactsDirectory() -> impl IntoView {
                         />
                         "Include archived"
                     </label>
+                    <Show when=move || can_see_activity>
+                        <label class="block">
+                            <span class=LABEL>"Volunteer activity"</span>
+                            <select
+                                class=INPUT
+                                on:change=move |event| {
+                                    offset.set(0);
+                                    activity.set(Activity::from_slug(&event_target_value(&event)));
+                                }
+                            >
+                                <option value="" selected=move || activity.get().is_none()>"Anyone"</option>
+                                <option value="active" selected=move || activity.get() == Some(Activity::Active)>"Active volunteers and admins"</option>
+                                <option value="inactive" selected=move || activity.get() == Some(Activity::Inactive)>"Inactive volunteers and admins"</option>
+                            </select>
+                            <p class="mt-1 text-xs text-slate-500">
+                                {format!("Inactive means no CRM sign-in or use in the last {ACTIVE_WITHIN_DAYS} days.")}
+                            </p>
+                        </label>
+                    </Show>
                     <div class="rounded-card border border-slate-800 bg-slate-900 shadow-card">
                         <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
                             <div>

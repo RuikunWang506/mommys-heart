@@ -12,6 +12,7 @@ use crate::server_fns::contact_mail::{
 use crate::server_fns::contacts::ContactType;
 use crate::server_fns::pagination::Page;
 use crate::server_fns::property_filters::PropertySubject;
+use crate::server_fns::users::{AccountRole, Activity, ACTIVE_WITHIN_DAYS};
 
 const STAMP: &str = "%Y-%m-%d %H:%M:%S";
 const ELIGIBLE_FROM: &str = "FROM contacts c
@@ -31,6 +32,7 @@ struct CandidateRow {
     email: String,
     organization: String,
     types: Vec<String>,
+    active: Option<bool>,
 }
 
 impl From<CandidateRow> for ContactMailCandidate {
@@ -45,6 +47,13 @@ impl From<CandidateRow> for ContactMailCandidate {
                 .iter()
                 .filter_map(|slug| ContactType::from_slug(slug))
                 .collect(),
+            activity: row.active.map(|active| {
+                if active {
+                    Activity::Active
+                } else {
+                    Activity::Inactive
+                }
+            }),
         }
     }
 }
@@ -117,17 +126,30 @@ impl MailTaskRecord {
 /// The eligible-recipient CTE. The SQL is the same whatever is filtered — the
 /// property chips arrive as one `jsonb` bind — so both the counting and the
 /// sending path share it and cannot disagree about who matches.
-fn candidate_cte() -> String {
+fn candidate_cte(activity: Option<Activity>) -> String {
     // A typed word also matches a property value or a category name, and the
     // property chips narrow the same set.
     let property_search_sql =
         property_filters::keyword_match_sql(PropertySubject::Contact, "c.id", 2);
     let category_search_sql = property_filters::category_keyword_match_sql("c.id", 2);
     let property_filter_sql = property_filters::predicate_sql(PropertySubject::Contact, "c.id", 6);
+    // NULL for contacts without a volunteer or admin account.
+    let active = format!(
+        "CASE WHEN u.role IN {staff}
+              THEN COALESCE(u.last_active_at > now() - interval '{ACTIVE_WITHIN_DAYS} days', false)
+         END",
+        staff = AccountRole::STAFF_ROLES_SQL,
+    );
+    // Written in from the enum, never from user text, so the binds stay as they are.
+    let activity_sql = match activity {
+        None => String::new(),
+        Some(Activity::Active) => format!("AND ({active}) IS TRUE"),
+        Some(Activity::Inactive) => format!("AND ({active}) IS FALSE"),
+    };
     format!(
         "WITH eligible AS (
             SELECT c.id, {EFFECTIVE_NAME} AS name, btrim({EFFECTIVE_EMAIL}) AS email,
-                   coalesce(o.name, '') AS organization, c.types,
+                   coalesce(o.name, '') AS organization, c.types, {active} AS active,
                    row_number() OVER (
                        PARTITION BY lower(btrim({EFFECTIVE_EMAIL}))
                        ORDER BY lower(c.last_name), lower(c.first_name), c.id
@@ -152,6 +174,7 @@ fn candidate_cte() -> String {
               AND ($4 = '' OR $4 = ANY(c.types))
               AND ($5 = '' OR c.organization_id = $5)
               {property_filter_sql}
+              {activity_sql}
         )"
     )
 }
@@ -178,7 +201,7 @@ pub async fn candidate_page(
     offset: i64,
     limit: i64,
 ) -> Result<Page<ContactMailCandidate>, sqlx::Error> {
-    let cte = candidate_cte();
+    let cte = candidate_cte(filters.activity);
     let pattern = search_pattern(&filters.query);
     let filters_json = property_filters::to_json(&filters.property_filters);
     let total: i64 = sqlx::query_scalar(&format!(
@@ -194,7 +217,7 @@ pub async fn candidate_page(
     .await?;
     let rows = sqlx::query_as::<_, CandidateRow>(&format!(
         "{cte}
-         SELECT id, name, email, organization, types FROM eligible
+         SELECT id, name, email, organization, types, active FROM eligible
          WHERE email_rank = 1
          ORDER BY lower(name), id LIMIT $7 OFFSET $8"
     ))
@@ -226,10 +249,10 @@ async fn selected_recipients(
     };
     let pattern = search_pattern(&filters.query);
     let filters_json = property_filters::to_json(&filters.property_filters);
-    let cte = candidate_cte();
+    let cte = candidate_cte(filters.activity);
     sqlx::query_as::<_, CandidateRow>(&format!(
         "{cte}
-         SELECT id, name, email, organization, types FROM eligible
+         SELECT id, name, email, organization, types, active FROM eligible
          WHERE email_rank = 1
            AND (($7 AND NOT (id = ANY($8::text[])))
                 OR (NOT $7 AND id = ANY($9::text[])))

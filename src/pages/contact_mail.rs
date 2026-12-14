@@ -19,6 +19,7 @@ use crate::server_fns::contacts::ContactType;
 use crate::server_fns::err_text;
 use crate::server_fns::organizations::list_organization_options;
 use crate::server_fns::property_filters::{PropertyFacetScope, PropertyFilter, PropertySubject};
+use crate::server_fns::users::Activity;
 use crate::state::AppState;
 
 const INPUT: &str = "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40 disabled:cursor-not-allowed disabled:opacity-50";
@@ -59,6 +60,7 @@ fn ContactMailWorkspace() -> impl IntoView {
     let query = RwSignal::new(String::new());
     let contact_type = RwSignal::new(String::new());
     let organization_id = RwSignal::new(String::new());
+    let activity = RwSignal::new(String::new());
     let category_ids = RwSignal::new(Vec::<String>::new());
     let property_filters = RwSignal::new(Vec::<PropertyFilter>::new());
     let applied_filters = RwSignal::new(ContactMailFilters::default());
@@ -151,6 +153,7 @@ fn ContactMailWorkspace() -> impl IntoView {
             contact_type: ContactType::from_slug(&contact_type.get_untracked()),
             organization_id: organization_id.get_untracked(),
             property_filters: property_filters.get_untracked(),
+            activity: Activity::from_slug(&activity.get_untracked()),
         });
     };
 
@@ -349,6 +352,11 @@ fn ContactMailWorkspace() -> impl IntoView {
                 let email = candidate.email;
                 let organization = candidate.organization;
                 let has_organization = !organization.is_empty();
+                let activity_badge = candidate.activity.map(|activity| view! {
+                    <span class=format!("rounded-full px-2 py-0.5 text-[0.68rem] {}", activity.badge_classes())>
+                        {activity.label()}
+                    </span>
+                });
                 let badges = candidate
                     .types
                     .into_iter()
@@ -397,7 +405,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                             <Show when=move || has_organization>
                                 <span class="block text-xs text-slate-500">{organization.clone()}</span>
                             </Show>
-                            <span class="mt-1 flex flex-wrap gap-1">{badges}</span>
+                            <span class="mt-1 flex flex-wrap gap-1">{activity_badge}{badges}</span>
                         </span>
                     </label>
                 }
@@ -459,7 +467,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                             {move || selected_count.get()} " selected"
                         </span>
                     </div>
-                    <div class="mt-4 grid gap-3 md:grid-cols-3">
+                    <div class="mt-4 grid gap-3 md:grid-cols-4">
                         <label>
                             <span class=LABEL>"Search"</span>
                             <input class=INPUT placeholder="Name, organization, email, or category" prop:value=move || query.get()
@@ -483,6 +491,15 @@ fn ContactMailWorkspace() -> impl IntoView {
                                 {move || organizations.get().into_iter().map(|(id, name)| view! {
                                     <option value=id>{name}</option>
                                 }).collect_view()}
+                            </select>
+                        </label>
+                        <label>
+                            <span class=LABEL>"Volunteer activity"</span>
+                            <select class=INPUT prop:value=move || activity.get()
+                                on:change=move |event| activity.set(event_target_value(&event))>
+                                <option value="">"Anyone"</option>
+                                <option value="active">"Active volunteers and admins"</option>
+                                <option value="inactive">"Inactive volunteers and admins"</option>
                             </select>
                         </label>
                     </div>

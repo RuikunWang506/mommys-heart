@@ -75,6 +75,13 @@ pub struct Contact {
     pub archived: bool,
     pub has_account: bool,
     pub updated_at: String,
+    /// For a volunteer's or admin's linked contact, whether they've used the CRM
+    /// recently. Only admins see it.
+    #[serde(default)]
+    pub activity: Option<crate::server_fns::users::Activity>,
+    /// When they last used the CRM, as "Mon D, YYYY"; "" when never recorded.
+    #[serde(default)]
+    pub last_active: String,
     /// The label/value pairs behind the active property filters, so a result can
     /// show why it matched. Empty when nothing is filtered.
     #[serde(default)]
@@ -475,6 +482,7 @@ pub async fn search_contacts(
     property_filters: Vec<PropertyFilter>,
     offset: i64,
     limit: i64,
+    #[server(default)] activity: Option<crate::server_fns::users::Activity>,
 ) -> Result<Page<Contact>, ServerFnError> {
     use crate::server::db::contact_directory as directory;
     use crate::server::permissions::require_user;
@@ -497,6 +505,7 @@ pub async fn search_contacts(
         organization_id.trim(),
         include_archived,
         &property_filters,
+        activity,
         offset,
         limit,
         user.role.has_operations_admin_permissions(),
