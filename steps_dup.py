@@ -17,16 +17,17 @@ def q(sqltext): return sql(sqltext).strip()
 def setup():
     log("cases: " + q("SELECT string_agg(c.id || ' ' || c.name || ' [' || c.status || '] clients=' || coalesce((SELECT string_agg(ct.first_name||' '||ct.last_name||' <'||ct.email||'> '||ct.phone, '; ') FROM case_contacts cc JOIN contacts ct ON ct.id=cc.contact_id WHERE cc.case_id=c.id AND cc.role='client'),'-'), E'\n' ORDER BY length(c.id), c.id) FROM cases c"))
     # A different-looking client on c-5 who shares c-3's client email, and one on c-7 sharing a phone with c-1.
-    q("""INSERT INTO contacts (id, first_name, last_name, email) SELECT 'dup-email', 'Pat', 'Okoro', ct.email FROM case_contacts cc JOIN contacts ct ON ct.id=cc.contact_id WHERE cc.case_id='c-3' AND cc.role='client' AND ct.email <> '' LIMIT 1""")
+    q("""INSERT INTO contacts (id, first_name, last_name, email, types) SELECT 'dup-email', 'Pat', 'Okoro', ct.email, '{client}' FROM case_contacts cc JOIN contacts ct ON ct.id=cc.contact_id WHERE cc.case_id='c-3' AND cc.role='client' AND ct.email <> '' LIMIT 1""")
     q("INSERT INTO case_contacts (id, case_id, contact_id, role) SELECT 'cc-dup-email', 'c-5', 'dup-email', 'client' WHERE EXISTS (SELECT 1 FROM contacts WHERE id='dup-email')")
-    q("INSERT INTO contacts (id, first_name, last_name, phone) VALUES ('dup-phone', 'Lee', 'Ramos', '(555) 010-4477')")
-    q("INSERT INTO contacts (id, first_name, last_name, mobile) VALUES ('dup-phone2', 'Sam', 'Ortiz', '555-010-4477')")
+    q("INSERT INTO contacts (id, first_name, last_name, phone, types) VALUES ('dup-phone', 'Lee', 'Ramos', '(555) 010-4477', '{client}')")
+    q("INSERT INTO contacts (id, first_name, last_name, mobile, types) VALUES ('dup-phone2', 'Sam', 'Ortiz', '555-010-4477', '{client}')")
     q("INSERT INTO case_contacts (id, case_id, contact_id, role) VALUES ('cc-dup-p1', 'c-1', 'dup-phone', 'client'), ('cc-dup-p2', 'c-7', 'dup-phone2', 'client')")
     as_user("admin@mommysheart.org", "admin123")
 section("setup", setup)
 
 def possible():
     page.goto(BASE + "/admin/cases"); settle(page); page.wait_for_timeout(3000)
+    page.get_by_role("button", name=re.compile("Check for duplicates|Check again")).first.click(); page.wait_for_timeout(4000)
     h = page.get_by_text(re.compile(r"groups? of cases that may be the same client|No cases look like the same client")).first
     sec = h.locator("xpath=ancestor::section[1]")
     log("possible duplicates: " + sec.inner_text().replace("\n", " | ")[:2500])
