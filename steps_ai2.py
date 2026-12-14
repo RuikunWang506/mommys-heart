@@ -26,9 +26,11 @@ def overview():
     page.goto(BASE + f"/cases?case={CASE}&tab=overview"); settle(page); page.wait_for_timeout(3500)
     return page.locator("main").inner_text()
 
+ORD = [7100]
 def prop(k, v):
+    ORD[0] += 1
     sql(f"DELETE FROM case_properties WHERE case_id='{CASE}' AND key=$k${k}$k$ AND section=$s${GEN}$s$")
-    sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', 7100, $s${GEN}$s$, $k${k}$k$, $v${v}$v$)")
+    sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {ORD[0]}, $s${GEN}$s$, $k${k}$k$, $v${v}$v$)")
 
 def make_pdf(path, lines):
     content = "BT /F1 11 Tf 50 750 Td 14 TL " + " ".join(f"({l}) Tj T*" for l in lines) + " ET"
@@ -82,9 +84,9 @@ section("setup", setup)
 def make_guides():
     parts = ["Family Court Guide (test)"]
     topics = {
-        "Custody petitions for married parents": "When the parents were married and a custody hearing is set, prepare the custody petition, gather the marriage certificate and the child's school records, and book a meeting before the hearing. CUSTODY-PART",
-        "Small business tax deductions": "Depreciation schedules, quarterly estimated payments, invoices and receipts for equipment purchases belong with the accountant. TAX-PART",
-        "Relocation with a child": "A parent who wants to move away with the child needs consent or a relocation order; collect reasons for the move and school options. RELOCATION-PART",
+        "Custody petitions for married parents": ("Custody hearings decide where the child lives and how parenting time is shared. " * 4) + "When the parents were married and a custody hearing is set, prepare the custody petition, gather the marriage certificate and the child's school records, and book a meeting before the hearing. CUSTODY-PART",
+        "Small business tax deductions": "Depreciation schedules and invoices for equipment, mileage logs, home office square footage, payroll records and vendor statements. " * 4 + "Depreciation schedules, quarterly estimated payments, invoices and receipts for equipment purchases belong with the accountant. TAX-PART",
+        "Relocation with a child": ("Relocation questions come up when a parent plans a move with the child. " * 4) + "A parent who wants to move away with the child needs consent or a relocation order; collect reasons for the move and school options. RELOCATION-PART",
     }
     filler = " ".join(["Volunteers should keep notes brief and dated, and confirm every next step with the supervising attorney before acting on it."] * 6)
     for i in range(14):
@@ -194,11 +196,19 @@ def change_state():
     page.locator("#ai-plan-state").get_by_role("button", name="Change").click(); page.wait_for_timeout(500)
     log("back option: " + page.locator("#ai-plan-state-select option").first.inner_text())
     page.locator("#ai-plan-state-select").select_option(""); page.wait_for_timeout(3500)
-    log("state line reset: " + page.locator("#ai-plan-state").inner_text().replace("\n", " | "))
-    # Unknown state: no intake answers.
-    sql(f"DELETE FROM case_properties WHERE case_id='{CASE}' AND key IN ('Is the client located in New York State','Out-of-state county','Residential street address')")
+    log("state line reset (county says NJ): " + page.locator("#ai-plan-state").inner_text().replace("\n", " | "))
+    sql(f"DELETE FROM case_properties WHERE case_id='{CASE}' AND key IN ('Is the client located in New York State','Out-of-state county')")
+    overview()
+    log("state line from address: " + page.locator("#ai-plan-state").inner_text().replace("\n", " | "))
+    prop("Residential street address", "Shelter, no fixed address")
+    prop("Address is confidential", "Yes")
+    prop("Safe mailing address", "PO Box 12, Hartford, Connecticut 06101")
+    overview()
+    log("state line from safe mailing address: " + page.locator("#ai-plan-state").inner_text().replace("\n", " | "))
+    sql(f"DELETE FROM case_properties WHERE case_id='{CASE}' AND key IN ('Residential street address','Safe mailing address')")
     overview()
     log("state line unknown: " + page.locator("#ai-plan-state").inner_text().replace("\n", " | "))
+    prop("Is the client located in New York State", "Yes")
 section("change_state", change_state)
 
 def sources_page():
@@ -209,6 +219,9 @@ section("sources_page", sources_page)
 
 def volunteer_view():
     uid = sql("SELECT id FROM users WHERE email='james.garcia@mommysheart.org'")
+    sql(f"DELETE FROM case_assignments WHERE case_id='{CASE}' AND user_id='{uid}'")
+    sql(f"INSERT INTO case_assignments (case_id, user_id, capability) VALUES ('{CASE}', '{uid}', 'view_case')")
+    errs.clear()
     login(page, "james.garcia@mommysheart.org", "volunteer123")
     overview()
     line = page.locator("#ai-plan-state")
