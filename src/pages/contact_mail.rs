@@ -56,6 +56,8 @@ fn ContactMailWorkspace() -> impl IntoView {
     let notice = RwSignal::new(String::new());
     // The confirmation shown once a send that was running on this page ends.
     let finished = RwSignal::new(None::<ContactMailTask>);
+    // The id of the send started from this page, so only its end opens the pop-up.
+    let started_here = RwSignal::new(None::<String>);
     let offset = RwSignal::new(0i64);
 
     let query = RwSignal::new(String::new());
@@ -139,7 +141,11 @@ fn ContactMailWorkspace() -> impl IntoView {
             .as_ref()
             .map(|t| (t.id.clone(), t.status.is_active()));
         if let (Some(Some((was_id, true))), Some(ended)) = (previous.as_ref(), current.as_ref()) {
-            if *was_id == ended.id && !ended.status.is_active() {
+            if *was_id == ended.id
+                && !ended.status.is_active()
+                && started_here.get_untracked().as_deref() == Some(ended.id.as_str())
+            {
+                started_here.set(None);
                 finished.set(Some(ended.clone()));
                 notice.set(String::new());
             }
@@ -312,6 +318,7 @@ fn ContactMailWorkspace() -> impl IntoView {
             }
             match start_contact_mail_task(selection, launch_subject, launch_body).await {
                 Ok(started) => {
+                    started_here.set(Some(started.id.clone()));
                     task.set(Some(started));
                     blocked_recipients.set(Vec::new());
                     notice.set(
@@ -704,7 +711,10 @@ fn SendFinishedDialog(task: ContactMailTask, on_close: Callback<()>) -> impl Int
                 people(task.accepted_count)
             ),
         ),
-        _ => (
+        ContactMailTaskStatus::Failed
+        | ContactMailTaskStatus::Queued
+        | ContactMailTaskStatus::Running
+        | ContactMailTaskStatus::Cancelling => (
             "Email not sent to everyone",
             format!(
                 "Sending stopped after it went to {}.",
@@ -719,20 +729,37 @@ fn SendFinishedDialog(task: ContactMailTask, on_close: Callback<()>) -> impl Int
         ));
     }
     let ok_ref = NodeRef::<leptos::html::Button>::new();
+    // Remember what had focus so it can be given back when the dialog closes.
+    let previous_focus = StoredValue::new_local(None::<leptos::web_sys::Element>);
     Effect::new(move |_| {
         if let Some(button) = ok_ref.get() {
+            if previous_focus.with_value(|p| p.is_none()) {
+                previous_focus.set_value(document().active_element());
+            }
             let _ = button.focus();
         }
     });
-    view! {
-        <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-            on:keydown=move |event| {
-                if event.key() == "Escape" {
-                    on_close.run(());
-                }
+    // Escape closes from anywhere; Tab stays on OK, the dialog's only control.
+    let keys = window_event_listener(leptos::ev::keydown, move |event| match event.key().as_str() {
+        "Escape" => on_close.run(()),
+        "Tab" => {
+            event.prevent_default();
+            if let Some(button) = ok_ref.get_untracked() {
+                let _ = button.focus();
             }
-        >
+        }
+        _ => {}
+    });
+    on_cleanup(move || {
+        keys.remove();
+        if let Some(Ok(element)) = previous_focus.try_with_value(|p| {
+            p.clone().map(leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::HtmlElement>)
+        }).flatten() {
+            let _ = element.focus();
+        }
+    });
+    view! {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
             <div
                 role="alertdialog"
                 aria-modal="true"
