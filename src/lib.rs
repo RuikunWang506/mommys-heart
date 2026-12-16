@@ -11,7 +11,6 @@ pub mod state;
 pub mod components {
     pub mod admin_activity;
     pub mod admin_case_access;
-    pub mod admin_case_requests;
     pub mod admin_case_team;
     pub mod admin_cases;
     pub mod admin_manage_cases;
@@ -24,12 +23,14 @@ pub mod components {
     pub mod case_contacts;
     pub mod case_number;
     pub mod case_overview;
+    pub mod case_team_card;
     pub mod case_plan;
     pub mod case_questionnaires;
     pub mod case_tabs;
     pub mod category_picker;
     pub mod change_log;
     pub mod chart;
+    pub mod closing_notes;
     pub mod contact_cases;
     pub mod contact_form;
     pub mod contact_properties;
@@ -56,6 +57,7 @@ pub mod pages {
     pub mod case_notes;
     pub mod case_signup;
     pub mod cases;
+    pub mod closing_note;
     pub mod contact_categories;
     pub mod contact_mail;
     pub mod contacts;

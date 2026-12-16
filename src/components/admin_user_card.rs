@@ -1533,7 +1533,7 @@ pub fn UserCard(
                         view! {
                             <div class="border-b border-slate-800 py-3 last:border-b-0">
                                 <A
-                                    href=format!("/admin/cases/{}#case-team", assignment.case_id)
+                                    href=format!("/admin/cases/{}", assignment.case_id)
                                     attr:class="text-sm font-medium text-primary-300 hover:text-primary-200"
                                 >
                                     {name}

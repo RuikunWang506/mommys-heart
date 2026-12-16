@@ -54,6 +54,10 @@ fn ContactMailWorkspace() -> impl IntoView {
     let error = RwSignal::new(String::new());
     let poll_error = RwSignal::new(String::new());
     let notice = RwSignal::new(String::new());
+    // The confirmation shown once a send that was running on this page ends.
+    let finished = RwSignal::new(None::<ContactMailTask>);
+    // The id of the send started from this page, so only its end opens the pop-up.
+    let started_here = RwSignal::new(None::<String>);
     let offset = RwSignal::new(0i64);
 
     let query = RwSignal::new(String::new());
@@ -130,6 +134,24 @@ fn ContactMailWorkspace() -> impl IntoView {
             }
         });
     };
+    // Watch for a running send reaching its end while this page is open.
+    Effect::new(move |previous: Option<Option<(String, bool)>>| {
+        let current = task.get();
+        let now = current
+            .as_ref()
+            .map(|t| (t.id.clone(), t.status.is_active()));
+        if let (Some(Some((was_id, true))), Some(ended)) = (previous.as_ref(), current.as_ref()) {
+            if *was_id == ended.id
+                && !ended.status.is_active()
+                && started_here.get_untracked().as_deref() == Some(ended.id.as_str())
+            {
+                started_here.set(None);
+                finished.set(Some(ended.clone()));
+                notice.set(String::new());
+            }
+        }
+        now
+    });
     Effect::new(move |_| {
         refresh_task();
         if let Ok(handle) =
@@ -286,15 +308,23 @@ fn ContactMailWorkspace() -> impl IntoView {
                 "Send this message to {sending} contact{}?",
                 if sending == 1 { "" } else { "s" },
             ));
+            if let Some(repeat) = same_as_last_send(task.get_untracked().as_ref(), &launch_subject)
+            {
+                confirmation.insert_str(0, &repeat);
+            }
             if !confirm(&confirmation) {
                 busy.set(false);
                 return;
             }
             match start_contact_mail_task(selection, launch_subject, launch_body).await {
                 Ok(started) => {
+                    started_here.set(Some(started.id.clone()));
                     task.set(Some(started));
                     blocked_recipients.set(Vec::new());
-                    notice.set("Mail task started. This page will update as it sends.".to_string());
+                    notice.set(
+                        "Sending. Keep this page open to see a confirmation when it's done."
+                            .to_string(),
+                    );
                 }
                 Err(server_error) => error.set(err_text(server_error)),
             }
@@ -437,6 +467,10 @@ fn ContactMailWorkspace() -> impl IntoView {
                     {move || notice.get()}
                 </p>
             </Show>
+
+            {move || finished.get().map(|ended| view! {
+                <SendFinishedDialog task=ended on_close=Callback::new(move |()| finished.set(None)) />
+            })}
 
             <Show when=move || task.get().is_some()>
                 <TaskProgress task cancel=cancel_task busy />
@@ -649,6 +683,120 @@ fn ContactMailWorkspace() -> impl IntoView {
             </fieldset>
         </div>
     }
+}
+
+/// A pop-up saying how a send ended, so staff know the email went out.
+#[component]
+fn SendFinishedDialog(task: ContactMailTask, on_close: Callback<()>) -> impl IntoView {
+    use crate::server_fns::contact_mail::ContactMailTaskStatus;
+
+    let people = |count: i32| format!("{count} {}", if count == 1 { "person" } else { "people" });
+    let (title, mut message) = match task.status {
+        ContactMailTaskStatus::Completed if task.accepted_count == 0 => (
+            "Email not sent",
+            "None of the emails could be sent.".to_string(),
+        ),
+        ContactMailTaskStatus::Completed => (
+            "Email sent",
+            format!(
+                "\u{201c}{}\u{201d} was sent to {}.",
+                task.subject,
+                people(task.accepted_count)
+            ),
+        ),
+        ContactMailTaskStatus::Cancelled => (
+            "Sending cancelled",
+            format!(
+                "It went to {} before it was cancelled.",
+                people(task.accepted_count)
+            ),
+        ),
+        ContactMailTaskStatus::Failed
+        | ContactMailTaskStatus::Queued
+        | ContactMailTaskStatus::Running
+        | ContactMailTaskStatus::Cancelling => (
+            "Email not sent to everyone",
+            format!(
+                "Sending stopped after it went to {}.",
+                people(task.accepted_count)
+            ),
+        ),
+    };
+    if task.failed_count > 0 {
+        message.push_str(&format!(
+            " {} couldn\u{2019}t be sent; they\u{2019}re listed under Failed recipients.",
+            task.failed_count
+        ));
+    }
+    let ok_ref = NodeRef::<leptos::html::Button>::new();
+    // Remember what had focus so it can be given back when the dialog closes.
+    let previous_focus = StoredValue::new_local(None::<leptos::web_sys::Element>);
+    Effect::new(move |_| {
+        if let Some(button) = ok_ref.get() {
+            if previous_focus.with_value(|p| p.is_none()) {
+                previous_focus.set_value(document().active_element());
+            }
+            let _ = button.focus();
+        }
+    });
+    // Escape closes from anywhere; Tab stays on OK, the dialog's only control.
+    let keys = window_event_listener(leptos::ev::keydown, move |event| match event.key().as_str() {
+        "Escape" => on_close.run(()),
+        "Tab" => {
+            event.prevent_default();
+            if let Some(button) = ok_ref.get_untracked() {
+                let _ = button.focus();
+            }
+        }
+        _ => {}
+    });
+    on_cleanup(move || {
+        keys.remove();
+        if let Some(Ok(element)) = previous_focus.try_with_value(|p| {
+            p.clone().map(leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::HtmlElement>)
+        }).flatten() {
+            let _ = element.focus();
+        }
+    });
+    view! {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="send-finished-title"
+                aria-describedby="send-finished-message"
+                class="w-full max-w-md rounded-card border border-slate-800 bg-slate-900 p-6 shadow-card"
+            >
+                <h2 id="send-finished-title" class="text-lg font-semibold text-slate-100">{title}</h2>
+                <p id="send-finished-message" class="mt-2 text-sm text-slate-300">{message}</p>
+                <div class="mt-5 flex justify-end">
+                    <button
+                        type="button"
+                        node_ref=ok_ref
+                        on:click=move |_| on_close.run(())
+                        class="rounded-full bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600"
+                    >
+                        "OK"
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+/// A warning for the send confirmation when the last email sent from here had
+/// the same subject, so the same message isn't sent twice by mistake.
+fn same_as_last_send(last: Option<&ContactMailTask>, subject: &str) -> Option<String> {
+    let last = last?;
+    let same = last.subject.trim().eq_ignore_ascii_case(subject.trim());
+    (same && last.accepted_count > 0).then(|| {
+        format!(
+            "NOTE: the last email sent from here, on {}, had this same subject and went to {} contact{}.\n\n",
+            if last.completed_at.is_empty() { &last.created_at } else { &last.completed_at },
+            last.accepted_count,
+            if last.accepted_count == 1 { "" } else { "s" },
+        )
+    })
 }
 
 #[component]

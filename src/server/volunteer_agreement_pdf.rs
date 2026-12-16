@@ -19,18 +19,18 @@ use crate::helpers::volunteer_terms::{
 use crate::server_fns::volunteers::VolunteerApplication;
 
 /// US Letter, with a comfortable margin on every side.
-const PAGE_WIDTH: Mm = Mm(215.9);
-const PAGE_HEIGHT: Mm = Mm(279.4);
-const MARGIN: f32 = 20.0;
-const FOOTER_TOP: f32 = 14.0;
+pub(crate) const PAGE_WIDTH: Mm = Mm(215.9);
+pub(crate) const PAGE_HEIGHT: Mm = Mm(279.4);
+pub(crate) const MARGIN: f32 = 20.0;
+pub(crate) const FOOTER_TOP: f32 = 14.0;
 
-const BODY_SIZE: f32 = 10.0;
-const HEADING_SIZE: f32 = 11.5;
-const TITLE_SIZE: f32 = 16.0;
-const FOOTER_SIZE: f32 = 8.0;
+pub(crate) const BODY_SIZE: f32 = 10.0;
+pub(crate) const HEADING_SIZE: f32 = 11.5;
+pub(crate) const TITLE_SIZE: f32 = 16.0;
+pub(crate) const FOOTER_SIZE: f32 = 8.0;
 
 /// A font plus the parsed copy used to measure text for word wrapping.
-struct Face {
+pub(crate) struct Face {
     handle: PdfFontHandle,
     parsed: Option<ParsedFont>,
 }
@@ -92,7 +92,7 @@ impl Face {
 }
 
 /// A cursor walking down the page, spilling into a new page when it runs out.
-struct Layout {
+pub(crate) struct Layout {
     regular: Face,
     bold: Face,
     pages: Vec<Vec<Op>>,
@@ -101,7 +101,7 @@ struct Layout {
 }
 
 impl Layout {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             regular: Face::new(BuiltinFont::Helvetica),
             bold: Face::new(BuiltinFont::HelveticaBold),
@@ -111,24 +111,24 @@ impl Layout {
         }
     }
 
-    fn content_width(&self) -> f32 {
+    pub(crate) fn content_width(&self) -> f32 {
         Mm(PAGE_WIDTH.0 - 2.0 * MARGIN).into_pt().0
     }
 
-    fn new_page(&mut self) {
+    pub(crate) fn new_page(&mut self) {
         self.pages.push(std::mem::take(&mut self.ops));
         self.y = PAGE_HEIGHT.0 - MARGIN;
     }
 
     /// Make room for `needed` millimetres, breaking the page if there is none.
-    fn reserve(&mut self, needed: f32) {
+    pub(crate) fn reserve(&mut self, needed: f32) {
         if self.y - needed < MARGIN + FOOTER_TOP {
             self.new_page();
         }
     }
 
     /// Draw one line of text at the cursor and advance past it.
-    fn line(&mut self, text: &str, size: f32, bold: bool, indent: f32) {
+    pub(crate) fn line(&mut self, text: &str, size: f32, bold: bool, indent: f32) {
         let height = Mm::from(Pt(size * 1.35)).0;
         self.reserve(height);
         let font = if bold { &self.bold } else { &self.regular };
@@ -151,7 +151,7 @@ impl Layout {
     }
 
     /// Word-wrap a paragraph across as many lines and pages as it needs.
-    fn paragraph(&mut self, text: &str, size: f32, bold: bool, indent: f32) {
+    pub(crate) fn paragraph(&mut self, text: &str, size: f32, bold: bool, indent: f32) {
         let width = self.content_width() - Mm(indent).into_pt().0;
         let font = if bold { &self.bold } else { &self.regular };
         for line in font.wrap(text, size, width) {
@@ -159,12 +159,12 @@ impl Layout {
         }
     }
 
-    fn gap(&mut self, millimetres: f32) {
+    pub(crate) fn gap(&mut self, millimetres: f32) {
         self.y -= millimetres;
     }
 
     /// A "Label: value" row, wrapped with the value hanging under the label.
-    fn field(&mut self, label: &str, value: &str) {
+    pub(crate) fn field(&mut self, label: &str, value: &str) {
         let value = if value.trim().is_empty() {
             "Not provided"
         } else {
@@ -173,7 +173,7 @@ impl Layout {
         self.paragraph(&format!("{label}: {value}"), BODY_SIZE, false, 4.0);
     }
 
-    fn heading(&mut self, text: &str) {
+    pub(crate) fn heading(&mut self, text: &str) {
         self.gap(3.0);
         self.reserve(14.0);
         self.paragraph(text, HEADING_SIZE, true, 0.0);
@@ -181,7 +181,7 @@ impl Layout {
     }
 
     /// A horizontal rule, used for the signature line.
-    fn rule(&mut self, width_mm: f32) {
+    pub(crate) fn rule(&mut self, width_mm: f32) {
         self.reserve(4.0);
         self.y -= 2.0;
         let y: Pt = Mm(self.y).into();
@@ -212,7 +212,7 @@ impl Layout {
     }
 
     /// Close the last page and stamp "Page N of M" plus provenance on each.
-    fn finish(mut self, version: &str, generated_at: &str) -> Vec<PdfPage> {
+    pub(crate) fn finish(mut self, title: &str, version: &str, generated_at: &str) -> Vec<PdfPage> {
         self.pages.push(std::mem::take(&mut self.ops));
         let total = self.pages.len();
         let handle = self.regular.handle.clone();
@@ -221,7 +221,7 @@ impl Layout {
             .enumerate()
             .map(|(index, mut ops)| {
                 let footer = format!(
-                    "Volunteer Agreement \u{2014} version {version} \u{2014} generated {generated_at} \u{2014} page {} of {total}",
+                    "{title} \u{2014} version {version} \u{2014} generated {generated_at} \u{2014} page {} of {total}",
                     index + 1
                 );
                 ops.extend([
@@ -341,7 +341,7 @@ pub fn render(name: &str, email: &str, volunteer: &VolunteerApplication) -> Vec<
         );
     }
 
-    let pages = layout.finish(&volunteer.agreement_version, &generated_at);
+    let pages = layout.finish("Volunteer Agreement", &volunteer.agreement_version, &generated_at);
     let mut document = PdfDocument::new("Volunteer Agreement");
     document
         .with_pages(pages)

@@ -278,8 +278,8 @@ pub async fn save_my_profile(edit: ProfileEdit) -> Result<ProfileEdit, ServerFnE
         phone: edit.phone.trim().to_string(),
         home_address: edit.home_address.trim().to_string(),
     };
-    if edit.first_name.is_empty() || edit.last_name.is_empty() {
-        return Err(ServerFnError::new("First and last name are required."));
+    if edit.first_name.is_empty() {
+        return Err(ServerFnError::new("First name is required."));
     }
 
     users::update_profile(&user.id, &edit, &user.full_name())

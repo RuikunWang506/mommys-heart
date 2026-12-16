@@ -263,6 +263,22 @@ fn CrmImportWorkspace() -> impl IntoView {
                     .join("\n")
             ));
         }
+        if !current_plan.unmatched_categories.is_empty() {
+            let chosen_policy = policy.get_untracked();
+            message.push_str(if chosen_policy.create_missing_categories {
+                "\n\nThese categories are new and will be added:\n"
+            } else {
+                "\n\nThese categories are not in the CRM and will be skipped:\n"
+            });
+            message.push_str(
+                &current_plan
+                    .unmatched_categories
+                    .iter()
+                    .map(|name| format!("  - {name}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
         if current_plan.new_organizations > 0 {
             message.push_str(&format!(
                 "\n\nIt also creates {}.",
@@ -457,6 +473,17 @@ fn CrmImportWorkspace() -> impl IntoView {
                                 let new_properties = result.new_properties.clone();
                                 let warnings = result.warnings.clone();
                                 let new_organizations = result.new_organizations;
+                                let matched_categories = result.matched_categories.clone();
+                                let unmatched_categories = result.unmatched_categories.clone();
+                                let ambiguous_categories = result.ambiguous_categories.clone();
+                                let (unmatched_title, unmatched_tone) = if policy.get().create_missing_categories {
+                                    ("New categories this adds", "bg-primary-500/15 text-primary-300")
+                                } else {
+                                    (
+                                        "Not in the CRM, so skipped. Turn on \"Add categories that do not exist yet\" in step 4 to add them.",
+                                        "bg-amber-500/15 text-amber-300",
+                                    )
+                                };
                                 view! {
                                     <dl class="mt-4 grid gap-3 sm:grid-cols-4">
                                         <PlanTile label="Will be created" value=result.will_create tone="text-emerald-300" />
@@ -473,6 +500,27 @@ fn CrmImportWorkspace() -> impl IntoView {
                                                 }).collect_view()}
                                             </ul>
                                         </div>
+                                    })}
+                                    {(!matched_categories.is_empty()).then(|| view! {
+                                        <CategoryList
+                                            title="Categories people will be filed under"
+                                            names=matched_categories
+                                            tone="bg-emerald-500/15 text-emerald-300"
+                                        />
+                                    })}
+                                    {(!unmatched_categories.is_empty()).then(|| view! {
+                                        <CategoryList
+                                            title=unmatched_title
+                                            names=unmatched_categories
+                                            tone=unmatched_tone
+                                        />
+                                    })}
+                                    {(!ambiguous_categories.is_empty()).then(|| view! {
+                                        <CategoryList
+                                            title="Unclear which category these are, so skipped. Write them as \"Category / Subcategory\" and separate several with \";\". Add a new name that has a comma in Categories and rules first."
+                                            names=ambiguous_categories
+                                            tone="bg-amber-500/15 text-amber-300"
+                                        />
                                     })}
                                     {(new_organizations > 0).then(|| view! {
                                         <p class="mt-3 text-sm text-slate-400">
@@ -528,6 +576,21 @@ fn PlanTile(label: &'static str, value: i64, tone: &'static str) -> impl IntoVie
         <div class="rounded-lg border border-slate-800 bg-slate-950 p-3">
             <dt class="text-xs text-slate-500">{label}</dt>
             <dd class=format!("mt-1 text-lg font-semibold {tone}")>{value}</dd>
+        </div>
+    }
+}
+
+/// One group of category values from the dry run, as chips.
+#[component]
+fn CategoryList(title: &'static str, names: Vec<String>, tone: &'static str) -> impl IntoView {
+    view! {
+        <div class="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3">
+            <p class="text-xs text-slate-500">{title}</p>
+            <ul class="mt-1 flex flex-wrap gap-1.5">
+                {names.into_iter().map(|name| view! {
+                    <li class=format!("rounded-full px-2 py-0.5 text-xs {tone}")>{name}</li>
+                }).collect_view()}
+            </ul>
         </div>
     }
 }
@@ -1014,6 +1077,24 @@ fn PolicyPanel(
                         "Create organizations that do not exist yet"
                         <span class="block text-xs text-slate-500">
                             "Off by default: a typo in one row would otherwise become a permanent organization."
+                        </span>
+                    </span>
+                </label>
+                <label class="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-300">
+                    <input
+                        type="checkbox"
+                        class="mt-0.5 h-4 w-4 accent-primary-500"
+                        prop:checked=move || policy.get().create_missing_categories
+                        on:change=move |event| {
+                            let checked = event_target_checked(&event);
+                            policy.update(|policy| policy.create_missing_categories = checked);
+                            on_change.run(());
+                        }
+                    />
+                    <span>
+                        "Add categories that do not exist yet"
+                        <span class="block text-xs text-slate-500">
+                            "Off by default. Check the list in step 5 first: a misspelled category would be added as a new one."
                         </span>
                     </span>
                 </label>

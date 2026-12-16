@@ -22,6 +22,7 @@ pub mod channel_notifications;
 pub mod channels;
 pub mod client_agreements;
 pub mod clients;
+pub mod closing_notes;
 pub mod contact_directory;
 pub mod contact_mail;
 pub mod contact_merge;
@@ -102,6 +103,7 @@ pub async fn init() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .connect(&url)
         .await?;
 
+    renumber_intake_client_contact(&pool).await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
 
     POOL.set(pool)
@@ -114,6 +116,24 @@ pub async fn init() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         seed::seed_if_empty().await?;
     }
 
+    Ok(())
+}
+
+/// `0059_intake_client_contact` first shipped as a second `0058`. Move a record of
+/// it under 58 to 59 so `0058_closing_notes` can apply; the checksum is unchanged.
+async fn renumber_intake_client_contact(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DO $$
+         BEGIN
+             IF to_regclass('_sqlx_migrations') IS NOT NULL THEN
+                 UPDATE _sqlx_migrations SET version = 59
+                 WHERE version = 58 AND description = 'intake client contact'
+                   AND NOT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = 59);
+             END IF;
+         END $$",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

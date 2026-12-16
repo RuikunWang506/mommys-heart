@@ -1,14 +1,8 @@
-//! "Possible duplicates" on Manage Cases: cases with the same name, and
-//! contacts that share a name, email, or phone number.
-//!
-//! The check runs only when someone asks for it. It lists the facts that help
-//! decide which record to keep, and site admins can merge a group of contacts
-//! after a preview.
-
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 
+use crate::components::design::{BTN_SM, CARD_HEAD};
 use crate::components::loading::Loading;
 use crate::helpers::format::badge_pill;
 use crate::server_fns::duplicates::{
@@ -111,23 +105,16 @@ pub fn PossibleDuplicates() -> impl IntoView {
     };
 
     view! {
-        <section class="space-y-4 border-t border-slate-800 pt-8" id="possible-duplicates">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 class="text-base font-semibold text-slate-100">"Possible duplicates"</h2>
-                    <p class="mt-1 text-sm text-slate-400">
-                        "Cases with the same name, and contacts that share a name, email, or phone number. Nothing changes until you confirm. Site admins can merge duplicate contacts here; for cases, open each record, decide which one to keep, then withdraw the extra one. If they are different people, mark the group as not duplicates."
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    on:click=run
-                    prop:disabled=move || loading.get()
-                    class="rounded-full border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
-                >
+        <section class="space-y-4" id="possible-duplicates">
+            <div class=CARD_HEAD>
+                <h2 class="font-serif text-[20px] font-semibold text-slate-200">"Possible duplicates"</h2>
+                <button type="button" on:click=run prop:disabled=move || loading.get() class=BTN_SM>
                     {move || if report.with(Option::is_some) { "Check again" } else { "Check for duplicates" }}
                 </button>
             </div>
+            <p class="text-slate-500">
+                "Cases with the same name, and contacts that share a name, email or phone number. Nothing changes until you confirm."
+            </p>
             <Show when=move || !error.get().is_empty()>
                 <p class="text-sm text-rose-300">{move || error.get()}</p>
             </Show>

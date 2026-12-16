@@ -20,6 +20,8 @@
 
 use crate::helpers::sections;
 
+pub const REFERRAL_SOURCE: &str = "Referral source";
+
 /// One volunteer-only property a new case starts with.
 #[derive(Clone, Copy, Debug)]
 pub struct VolunteerOnlyField {
@@ -42,7 +44,7 @@ pub const VOLUNTEER_ONLY_FIELDS: &[VolunteerOnlyField] = &[
     // ── Intake ───────────────────────────────────────────────────────────────
     VolunteerOnlyField {
         section: sections::INTAKE,
-        label: "Referral source",
+        label: REFERRAL_SOURCE,
     },
     VolunteerOnlyField {
         section: sections::INTAKE,

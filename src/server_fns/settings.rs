@@ -210,3 +210,8 @@ pub async fn save_user_settings(settings: UserSettings) -> Result<(), ServerFnEr
         .await
         .map_err(ServerFnError::new)
 }
+
+#[server(prefix = "/api")]
+pub async fn org_public_phone() -> Result<Option<String>, ServerFnError> {
+    Ok(crate::server::config::Brand::get().public_phone.clone())
+}

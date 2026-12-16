@@ -673,3 +673,34 @@ pub fn CaseTeam(
         </section>
     }
 }
+
+#[component]
+pub fn CaseAccessDenied(
+    case_id: String,
+    case_name: String,
+    reload: RwSignal<u32>,
+) -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let access_href = state
+        .current_user_summary
+        .get_untracked()
+        .map(|user| format!("/admin/users/{}", user.id))
+        .unwrap_or_else(|| "/admin/users".to_string());
+    view! {
+        <div class="space-y-4">
+            <div class="rounded-card border border-slate-800 bg-slate-900 shadow-card p-4">
+                <h2 class="text-lg font-semibold text-slate-100">{case_name}</h2>
+                <p class="mt-2 text-sm text-slate-400">
+                    "You do not have access to this case. An operations admin can give themselves access from the user directory."
+                </p>
+                <A
+                    href=access_href
+                    attr:class="mt-3 inline-flex items-center rounded-full border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
+                >
+                    "Manage my case access"
+                </A>
+            </div>
+            <CaseTeam case_id=case_id is_site_admin=state.is_site_admin() reload=reload />
+        </div>
+    }
+}

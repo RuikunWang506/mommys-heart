@@ -17,8 +17,35 @@ jobs:
     # visibly instead of burning the whole budget.
     timeout-minutes: 90
 
+    # Scratch database for the upgrade check below; never a real one.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
+
+      # sqlx keys applied migrations by version, so two files sharing one fail
+      # every boot. PR checks can miss this when two PRs pick the same number.
+      - name: Check migration versions are unique
+        run: |
+          dupes=$(ls migrations/*.sql | xargs -n1 basename | cut -d_ -f1 | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "::error::Duplicate migration versions: $dupes"
+            ls migrations | grep -E "^($(echo $dupes | tr ' ' '|'))_"
+            exit 1
+          fi
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
@@ -30,17 +57,19 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Build and Push
+      # Build into the local daemon only; nothing is published until the image
+      # has proven it boots against the schema the live release left behind.
+      - name: Build
         uses: docker/build-push-action@v6
         timeout-minutes: 75
         with:
           context: .
           file: ./Containerfile
-          push: true
+          load: true
           provenance: false
-          tags: |
-            ${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:latest
-            ${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:${{ github.sha }}
+          # `latest` is attached only at push time: the upgrade check pulls the
+          # live `latest`, which would otherwise replace this build's tag.
+          tags: ${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:${{ github.sha }}
           # Reuse unchanged layers -- above all the dependency pre-build layer --
           # between runs, so only changed source is recompiled. The cache lives
           # in ACR rather than the GitHub Actions cache: a Rust dependency +
@@ -50,3 +79,49 @@ jobs:
           # *and* re-exported at the end of every build.
           cache-from: type=registry,ref=${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:buildcache
           cache-to: type=registry,ref=${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+
+      # Boot the current release, then this image, on one database: the same
+      # upgrade production performs. Either failing to serve blocks the push.
+      - name: Upgrade check
+        env:
+          IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:${{ github.sha }}
+          PREVIOUS: ${{ secrets.ACR_LOGIN_SERVER }}/mommys-heart:latest
+        run: |
+          boot() {
+            name=$1; image=$2
+            # Release images default to production, which demands real secrets.
+            docker run -d --name "$name" --network host \
+              -e APP_ENV=development \
+              -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+              "$image" > /dev/null
+            for i in $(seq 1 120); do
+              if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then
+                break
+              fi
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)" = 200 ]; then
+                docker rm -f "$name" > /dev/null
+                echo "$image served / with HTTP 200."
+                return 0
+              fi
+              sleep 1
+            done
+            echo "----- $name log -----"; docker logs "$name" 2>&1 | tail -100
+            docker rm -f "$name" > /dev/null || true
+            echo "::error::$image did not start and serve /"
+            return 1
+          }
+          if docker pull -q "$PREVIOUS"; then
+            boot previous "$PREVIOUS" \
+              || echo "::warning::The current release does not boot; checking this image on the database it left."
+          else
+            echo "::warning::No previous release to upgrade from; checking a fresh database only."
+          fi
+          boot candidate "$IMAGE"
+
+      - name: Push
+        env:
+          REGISTRY: ${{ secrets.ACR_LOGIN_SERVER }}
+        run: |
+          docker push -q "$REGISTRY/mommys-heart:${{ github.sha }}"
+          docker tag "$REGISTRY/mommys-heart:${{ github.sha }}" "$REGISTRY/mommys-heart:latest"
+          docker push -q "$REGISTRY/mommys-heart:latest"

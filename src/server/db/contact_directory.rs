@@ -43,7 +43,7 @@ const DIRECTORY_COLUMNS: &str = "c.id,
      c.job_title AS title,
      coalesce(o.name, '') AS organization,
      CASE WHEN u.id IS NULL THEN c.email ELSE u.email END AS email,
-     CASE WHEN u.id IS NULL THEN c.phone ELSE u.phone END AS phone,
+     CASE WHEN u.id IS NULL THEN c.phone ELSE u.phone END AS phone, c.mobile,
      CASE WHEN u.id IS NULL THEN c.address ELSE u.home_address END AS address,
      c.website, c.types, c.archived, (u.id IS NOT NULL) AS has_account, c.updated_at,
      category.id AS category_id, category.name AS category_name,
@@ -56,7 +56,7 @@ const SAFE_DIRECTORY_COLUMNS: &str = "c.id,
      ) AS full_name,
      c.credentials, c.secondary_email,
      c.job_title AS title, coalesce(o.name, '') AS organization,
-     c.email, c.phone, c.address, c.website, c.types, c.archived,
+     c.email, c.phone, c.mobile, c.address, c.website, c.types, c.archived,
      (u.id IS NOT NULL) AS has_account, c.updated_at,
      category.id AS category_id, category.name AS category_name,
      category.parent_id, coalesce(parent.name, '') AS parent_name";
@@ -109,6 +109,7 @@ struct ContactRow {
     organization: String,
     email: String,
     phone: String,
+    mobile: String,
     address: String,
     website: String,
     types: Vec<String>,
@@ -143,6 +144,7 @@ fn fold_contacts(rows: Vec<ContactRow>) -> Vec<Contact> {
                 organization: row.organization,
                 email: row.email,
                 phone: row.phone,
+                mobile: row.mobile,
                 address: row.address,
                 website: row.website,
                 types: row
@@ -190,6 +192,18 @@ pub async fn list_categories() -> Result<Vec<ContactCategory>, sqlx::Error> {
 /// Append a category at the end of its level, so a new row does not displace
 /// the order the organization arranged.
 pub async fn create_category(name: &str, parent_id: Option<&str>) -> Result<String, sqlx::Error> {
+    let mut tx = pool().begin().await?;
+    let id = create_category_in(&mut tx, name, parent_id).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`create_category`] inside a caller's transaction.
+pub async fn create_category_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    name: &str,
+    parent_id: Option<&str>,
+) -> Result<String, sqlx::Error> {
     let id = ids::opaque("cc");
     sqlx::query(
         "INSERT INTO contact_categories (id, name, parent_id, ord)
@@ -202,7 +216,7 @@ pub async fn create_category(name: &str, parent_id: Option<&str>) -> Result<Stri
     .bind(&id)
     .bind(name)
     .bind(parent_id)
-    .execute(pool())
+    .execute(&mut **tx)
     .await?;
     Ok(id)
 }
@@ -622,7 +636,7 @@ pub async fn save(
                 secondary_email: input.secondary_email.clone(),
                 organization_id,
                 preferred_name: existing.preferred_name,
-                mobile: existing.mobile,
+                mobile: input.mobile.clone(),
                 types: input.types.clone(),
                 source: existing.source,
                 description: existing.description,
@@ -645,6 +659,7 @@ pub async fn save(
                 credentials: input.credentials.clone(),
                 secondary_email: input.secondary_email.clone(),
                 organization_id,
+                mobile: input.mobile.clone(),
                 types: input.types.clone(),
                 source: DIRECTORY_SOURCE.to_string(),
                 ..Default::default()

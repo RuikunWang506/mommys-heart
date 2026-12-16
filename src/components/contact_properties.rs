@@ -225,7 +225,7 @@ pub fn ContactPropertiesPanel(contact_id: String) -> impl IntoView {
                 view! {
                     <section class="border-t border-slate-800 pt-3 first:border-t-0 first:pt-0">
                         <h4 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</h4>
-                        <dl class="mt-2 grid gap-x-6 sm:grid-cols-2">
+                        <dl class="mt-2 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                             {properties
                                 .into_iter()
                                 .map(|p| {

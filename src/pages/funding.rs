@@ -538,7 +538,7 @@ fn GrantDetail(grant_id: String) -> impl IntoView {
                                                 </p>
                                             </div>
                                         </div>
-                                        <dl class="mt-4 grid gap-x-6 sm:grid-cols-2">
+                                        <dl class="mt-4 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                                             <GrantRow label="Funder" value=g.funder_name.clone() />
                                             <GrantRow label="Program officer" value=g.program_officer_name.clone() />
                                             <GrantRow label="Period" value=period />

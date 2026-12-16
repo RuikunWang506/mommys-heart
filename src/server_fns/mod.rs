@@ -29,6 +29,7 @@ pub mod case_team;
 pub mod cases;
 pub mod channel_notifications;
 pub mod channels;
+pub mod closing_notes;
 pub mod contact_directory;
 pub mod contact_mail;
 pub mod contact_properties;
