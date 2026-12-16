@@ -343,20 +343,25 @@ pub async fn start_task(
     })
 }
 
-/// Keep an uploaded image until a send uses it. Images nobody sent within a day
-/// are cleared out at the next upload.
-pub async fn store_image(
-    file_name: &str,
-    content_type: &str,
-    data: &[u8],
-    uploaded_by_id: &str,
-) -> Result<String, sqlx::Error> {
+/// Clear images nobody sent within a day.
+pub async fn delete_stale_images() -> Result<(), sqlx::Error> {
     sqlx::query(
         "DELETE FROM contact_mail_images
          WHERE task_id IS NULL AND created_at < now() - interval '1 day'",
     )
     .execute(pool())
     .await?;
+    Ok(())
+}
+
+/// Keep an uploaded image until a send uses it; stale ones are cleared first.
+pub async fn store_image(
+    file_name: &str,
+    content_type: &str,
+    data: &[u8],
+    uploaded_by_id: &str,
+) -> Result<String, sqlx::Error> {
+    delete_stale_images().await?;
     let id = ids::opaque("mailimg");
     sqlx::query(
         "INSERT INTO contact_mail_images (id, file_name, content_type, data, uploaded_by_id)

@@ -28,6 +28,7 @@ fn service() -> &'static ContactMailTaskService {
 /// Close records left active by a previous process, then initialize the service.
 pub async fn initialize() -> Result<(), sqlx::Error> {
     repository::fail_interrupted_tasks().await?;
+    repository::delete_stale_images().await?;
     let _ = service();
     Ok(())
 }

@@ -796,6 +796,7 @@ pub fn contact_mail(
         // A width attribute keeps Outlook, which ignores max-width, from
         // stretching the image past the card.
         let width = image_width(&image.data)
+            .filter(|width| *width > 0)
             .map(|width| format!(" width=\"{}\"", width.min(MAIL_IMAGE_WIDTH)))
             .unwrap_or_default();
         escaped_body.push_str(&format!(
@@ -1642,5 +1643,23 @@ fn sample_detail(kind: NotificationKind) -> &'static str {
         NotificationKind::AccountPermissionsChanged => "changed your account permissions",
         NotificationKind::AdminRequests => "filed an administrative request",
         NotificationKind::AdminActivity => "was recorded in the activity feed",
+    }
+}
+
+#[cfg(test)]
+mod repro_width_zero {
+    use super::*;
+    #[test]
+    fn zero_width_image_has_no_width_attribute() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0, 0, 5, 0, 0, 0]);
+        let img = crate::server::email::InlineImage {
+            content_id: "c".into(),
+            file_name: "a.gif".into(),
+            content_type: "image/gif".into(),
+            data: gif,
+        };
+        let m = contact_mail(&Brand::from_env(), "s", "b", &[img]);
+        assert!(!m.html.contains("width=\"0\""), "emitted width=0");
     }
 }

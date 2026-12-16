@@ -306,15 +306,24 @@ pub async fn upload_contact_mail_image(
     {
         if field.name() == Some("file") && bytes.is_none() {
             file_name = field.file_name().unwrap_or("image").to_string();
-            bytes = Some(
-                field
-                    .bytes()
-                    .await
-                    .map_err(|e| ServerFnError::new(format!("Could not read that image: {e}")))?
-                    .to_vec(),
-            );
+            let mut field = field;
+            let mut buf = Vec::new();
+            while let Some(chunk) = field
+                .chunk()
+                .await
+                .map_err(|e| ServerFnError::new(format!("Could not read that image: {e}")))?
+            {
+                buf.extend_from_slice(&chunk);
+                if buf.len() > MAX_MAIL_IMAGE_BYTES {
+                    return Err(ServerFnError::new(
+                        "That image is too large. Images in one email can add up to 5 MB.",
+                    ));
+                }
+            }
+            bytes = Some(buf);
         } else {
-            let _ = field.bytes().await;
+            let mut field = field;
+            while let Ok(Some(_)) = field.chunk().await {}
         }
     }
     let bytes = bytes.ok_or_else(|| ServerFnError::new("Choose an image to add."))?;
