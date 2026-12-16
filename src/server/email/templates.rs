@@ -845,6 +845,10 @@ const MAIL_IMAGE_WIDTH: u32 = 520;
 
 /// An image's width in pixels, read from its PNG, GIF or JPEG header.
 fn image_width(data: &[u8]) -> Option<u32> {
+    image_width_raw(data).filter(|w| *w > 0)
+}
+
+fn image_width_raw(data: &[u8]) -> Option<u32> {
     if data.starts_with(b"\x89PNG") && data.len() >= 24 {
         return Some(u32::from_be_bytes([data[16], data[17], data[18], data[19]]));
     }

@@ -55,22 +55,10 @@ pub struct CaseContact {
     pub contact_archived: bool,
 }
 
-/// What the client gave when they signed the Service Agreement online: shown on
-/// the case Overview beside the intake answers. `None` for a case created by
-/// staff or signed on paper.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ClientSignup {
-    pub legal_name: String,
-    pub email: String,
-    pub phone: String,
-    pub emergency_name: String,
-    pub emergency_relationship: String,
-    pub emergency_phone: String,
     pub signature_name: String,
-    /// `YYYY-MM-DD HH:MM ET`, in Mommy's Heart's time zone.
     pub signed_at: String,
-    /// Whether this viewer may download the signed agreement, which needs
-    /// access to the case's documents and not only to the case.
     pub can_download: bool,
 }
 
@@ -122,7 +110,7 @@ pub async fn list_case_contacts(case_id: String) -> Result<Vec<CaseContact>, Ser
     let user = require_user().await?;
     crate::server::permissions::require_information_management_access(&user)?;
     crate::server_fns::crm::require_staff(&user)?;
-    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    require_cap(&user, &case_id, CaseCapability::ViewEvidence).await?;
     case_contacts::list(&case_id)
         .await
         .map_err(ServerFnError::new)
@@ -139,31 +127,70 @@ pub async fn case_client_signup(case_id: String) -> Result<Option<ClientSignup>,
     let user = require_user().await?;
     crate::server::permissions::require_information_management_access(&user)?;
     crate::server_fns::crm::require_staff(&user)?;
-    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    require_cap(&user, &case_id, CaseCapability::ViewEvidence).await?;
     let record = client_agreements::for_case(&case_id)
         .await
         .map_err(ServerFnError::new)?;
-    // The same check the download route makes, so the link is only offered to
-    // people it will work for.
     let can_download = user.role.has_volunteer_privileges()
         && require_cap(&user, &case_id, CaseCapability::ViewEvidence)
             .await
             .is_ok();
     Ok(record.map(|record| ClientSignup {
-        legal_name: record.legal_name,
-        email: if record.email.trim().is_empty() {
-            record.account_email
-        } else {
-            record.email
-        },
-        phone: record.phone,
-        emergency_name: record.emergency_name,
-        emergency_relationship: record.emergency_relationship,
-        emergency_phone: record.emergency_phone,
         signature_name: record.signature_name,
         signed_at: record.signed_at,
         can_download,
     }))
+}
+
+/// What the general intake of each case where this person is the client says about reaching them safely.
+#[server(prefix = "/api")]
+pub async fn contact_safety(
+    contact_id: String,
+) -> Result<crate::helpers::client_safety::ClientSafety, ServerFnError> {
+    use crate::helpers::case_questionnaires::GENERAL_QUESTIONNAIRE;
+    use crate::helpers::client_safety::ClientSafety;
+    use crate::server::db::pool;
+    use crate::server::permissions::{require_cap, require_user};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server_fns::crm::require_staff(&user)?;
+    let mut safety = ClientSafety::default();
+    if !user.role.has_volunteer_privileges() {
+        return Ok(safety);
+    }
+    let answers: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT p.case_id, p.key, p.value
+         FROM case_contacts cc
+         JOIN case_properties p ON p.case_id = cc.case_id
+         WHERE cc.contact_id = $1 AND cc.role = 'client'
+           AND p.section = $2 AND p.visibility = 'volunteer_only'
+           AND p.key IN ('Address is confidential', 'Safe contact methods',
+                         'Unsafe contact methods', 'Best time to contact')
+         ORDER BY cc.seq DESC, p.ord",
+    )
+    .bind(&contact_id)
+    .bind(GENERAL_QUESTIONNAIRE.section)
+    .fetch_all(pool())
+    .await
+    .map_err(ServerFnError::new)?;
+    // Same gate as the case page, which only shows intake answers to viewers of evidence.
+    let mut allowed: Vec<(String, bool)> = Vec::new();
+    for (case_id, key, value) in answers {
+        let can_view = match allowed.iter().find(|(id, _)| *id == case_id) {
+            Some((_, ok)) => *ok,
+            None => {
+                let ok = require_cap(&user, &case_id, CaseCapability::ViewEvidence).await.is_ok();
+                allowed.push((case_id, ok));
+                ok
+            }
+        };
+        if can_view {
+            safety.add_answer(&key, &value);
+        }
+    }
+    Ok(safety)
 }
 
 /// List every case-contact row for one person through the admin read path.

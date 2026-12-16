@@ -120,6 +120,8 @@ pub fn CaseOverview(
         });
     }
 
+
+
     let intake = Memo::new(move |_| properties.with(|all| intake_status(all)));
     let intake_item = move || {
         let (intake_active, intake_summary) = intake.get();

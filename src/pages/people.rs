@@ -15,6 +15,7 @@ use crate::components::loading::Loading;
 use crate::helpers::format::badge_pill;
 use crate::pages::contacts::ContactOutreachPanel;
 use crate::server_fns::audit::AuditScope;
+use crate::server_fns::case_contacts::contact_safety;
 use crate::server_fns::contacts::{
     load_contact, set_contact_account, set_contact_archived, unlinked_accounts, Contact,
 };
@@ -158,6 +159,7 @@ pub fn ContactDetail(contact_id: String) -> impl IntoView {
                             </div>
                         </div>
 
+                        <ClientSafetyNotice contact_id=id.get_value() />
                         <Show
                             when=move || editing.get()
                             fallback=move || view! { <ContactSummary contact=editable.clone() /> }
@@ -394,6 +396,44 @@ fn AccountLink(contact: Contact, can_manage: bool, on_changed: Callback<()>) -> 
                 </div>
             </Show>
         </div>
+    }
+}
+
+#[component]
+fn ClientSafetyNotice(contact_id: String) -> impl IntoView {
+    let safety = RwSignal::new(None::<crate::helpers::client_safety::ClientSafety>);
+    let failed = RwSignal::new(false);
+    spawn_local(async move {
+        match contact_safety(contact_id).await {
+            Ok(found) => {
+                let _ = safety.try_set(Some(found));
+            }
+            Err(_) => {
+                let _ = failed.try_set(true);
+            }
+        }
+    });
+    move || {
+        if failed.get() {
+            return Some(view! {
+                <div class="mt-3 text-sm text-slate-400">"Couldn't load safety info for this client."</div>
+            }.into_any());
+        }
+        safety.get().and_then(|safety| {
+            let warnings = safety.warnings();
+            let safe_line = safety.safe_line();
+            (!warnings.is_empty() || safe_line.is_some()).then(|| view! {
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    {warnings
+                        .into_iter()
+                        .map(|text| view! {
+                            <span class=badge_pill("bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30")>{text}</span>
+                        })
+                        .collect_view()}
+                    {safe_line.map(|line| view! { <span class="text-slate-400">{line}</span> })}
+                </div>
+            }.into_any())
+        })
     }
 }
 

@@ -54,6 +54,10 @@ pub enum CoreField {
     JobTitle,
     OrganizationName,
     ContactTypes,
+    /// Categories, as "Parent / Child", "Parent > Child" or a single name.
+    Categories,
+    /// Subcategories of the row's Category value.
+    Subcategories,
     Source,
     Description,
     DoNotContact,
@@ -81,6 +85,8 @@ const PERSON_FIELDS: &[CoreField] = &[
     CoreField::JobTitle,
     CoreField::OrganizationName,
     CoreField::ContactTypes,
+    CoreField::Categories,
+    CoreField::Subcategories,
     CoreField::Source,
     CoreField::Description,
     CoreField::DoNotContact,
@@ -119,6 +125,8 @@ impl CoreField {
             Self::JobTitle => "job_title",
             Self::OrganizationName => "organization_name",
             Self::ContactTypes => "contact_types",
+            Self::Categories => "categories",
+            Self::Subcategories => "subcategories",
             Self::Source => "source",
             Self::Description => "description",
             Self::DoNotContact => "do_not_contact",
@@ -147,6 +155,8 @@ impl CoreField {
             Self::JobTitle => "Job title",
             Self::OrganizationName => "Organization",
             Self::ContactTypes => "Contact types",
+            Self::Categories => "Categories",
+            Self::Subcategories => "Subcategories",
             Self::Source => "Source",
             Self::Description => "Description",
             Self::DoNotContact => "Do not contact",
@@ -262,6 +272,20 @@ impl CoreField {
                 "agency",
             ],
             Self::ContactTypes => &["contact type", "contact types", "type", "types"],
+            Self::Categories => &[
+                "category",
+                "categories",
+                "contact category",
+                "contact categories",
+            ],
+            Self::Subcategories => &[
+                "subcategory",
+                "subcategories",
+                "sub category",
+                "sub categories",
+                "sub-category",
+                "sub-categories",
+            ],
             Self::Source => &["source", "lead source", "how they found us"],
             Self::Description => &["description", "notes", "note", "comments"],
             Self::DoNotContact => &[
@@ -507,6 +531,9 @@ pub struct ImportPolicy {
     /// A contact must carry at least one type, and most exported spreadsheets
     /// have no such column, so this is asked once rather than failing every row.
     pub default_contact_type: ContactType,
+    /// People only: add category names the CRM does not have yet.
+    #[serde(default)]
+    pub create_missing_categories: bool,
 }
 
 impl Default for ImportPolicy {
@@ -517,6 +544,7 @@ impl Default for ImportPolicy {
             link_organization_by_name: true,
             create_missing_organizations: false,
             default_contact_type: ContactType::Other,
+            create_missing_categories: false,
         }
     }
 }
@@ -533,6 +561,17 @@ pub struct ImportPlan {
     pub new_properties: Vec<String>,
     /// Organizations that would be created to file people under.
     pub new_organizations: i64,
+    /// Category values that match an existing category, with their row counts.
+    #[serde(default)]
+    pub matched_categories: Vec<String>,
+    /// Category values the CRM does not have, with their row counts. Skipped
+    /// unless the policy creates them.
+    #[serde(default)]
+    pub unmatched_categories: Vec<String>,
+    /// Category values the file does not place clearly (a subcategory with no
+    /// single parent, or a value that may be a list). Matched only, never added.
+    #[serde(default)]
+    pub ambiguous_categories: Vec<String>,
     pub needs_review: i64,
     /// Row-level problems, already capped for display.
     pub warnings: Vec<String>,
@@ -1001,6 +1040,12 @@ pub fn describe_target(
         ColumnTarget::Ignore => "This column is skipped; nothing is imported from it.".to_string(),
         ColumnTarget::Core { field } if *field == CoreField::FullName => {
             "Splits each name into first and last name: \"Alex Sample\" and \"Sample, Alex\" both become Alex / Sample.".to_string()
+        }
+        ColumnTarget::Core { field } if *field == CoreField::Categories => {
+            "Files people under existing categories. Write \"Vendor / Caterers\", \"Vendor > Caterers\" or one name; separate several with \";\".".to_string()
+        }
+        ColumnTarget::Core { field } if *field == CoreField::Subcategories => {
+            "Files people under subcategories of the row's Categories value, e.g. Categories \"Vendor\" and Subcategories \"Caterers\". When the row names more than one category, write \"Vendor / Caterers\".".to_string()
         }
         ColumnTarget::Core { field } => {
             if field.is_match_key(subject) {

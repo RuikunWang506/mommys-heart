@@ -8,9 +8,9 @@ use crate::components::admin_case_team::CaseAccessDenied;
 use crate::components::admin_cases::{short_date, CaseRequestReview};
 use crate::components::case_number::CaseNumber;
 use crate::components::case_overview::CaseOverview;
+use crate::components::service_agreement::ServiceAgreementSigned;
 use crate::components::case_questionnaires::{intake_status, CaseIntakeTaskSummary};
 use crate::components::case_tabs::{CaseTab, CaseTabBar};
-use crate::components::case_team_card::CaseTeamCard;
 use crate::components::change_log::ChangeLog;
 use crate::components::closing_notes::ClosingTab;
 use crate::components::design::{icon, Icon, VolunteersOnlyBadge, BTN, BTN_PRIMARY, BTN_SM, CARD};
@@ -2269,7 +2269,7 @@ pub fn CaseDetail(
                 .map(|p| p.value.clone());
             return view! {
                 <section>
-                    <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+                    <div class="flex flex-col items-start gap-4">
                         <div class="min-w-0">
                             <p class="flex flex-wrap items-center gap-2">
                                 {status_pill(status)}
@@ -2686,17 +2686,13 @@ pub fn CaseDetail(
                     show_intake=state.is_volunteer_or_admin() && can_read_case_material
                     show_case_info=can_read_case_material
                     show_people=has_information_management_access
-                    show_team=state.is_volunteer_or_admin() && !can_read_case_material
+                    show_team=state.is_volunteer_or_admin()
                     can_edit_people=can_edit && has_information_management_access
                     show_plan=state.is_volunteer_or_admin()
                     can_edit_plan=can_edit
                     can_note_plan=can_note
                     on_open_intake=Callback::new(move |_| select_tab.run(CaseTab::Intake))
                     on_open_notes=Callback::new(move |_| select_tab.run(CaseTab::CaseNotes))
-                    on_open_folder=Callback::new(move |path: String| {
-                        select_tab.run(CaseTab::Intake);
-                        open_folder.set(path);
-                    })
                 />
             }
         };
@@ -2751,8 +2747,8 @@ pub fn CaseDetail(
                 <div class=shown_on(&[CaseTab::Overview])>{overview}</div>
                 <div class=shown_on(&[CaseTab::Intake])>
                     {intake_tasks}
-                    {(state.is_volunteer_or_admin() && can_read_case_material).then(|| view! {
-                        <CaseTeamCard case_id=case_sv.get_value() />
+                    {(has_information_management_access && state.is_volunteer_or_admin() && can_read_case_material).then(|| view! {
+                        <ServiceAgreementSigned case_id=case_sv.get_value() />
                     })}
                     {case_information}
                 </div>
