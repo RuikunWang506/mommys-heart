@@ -19,6 +19,29 @@ pub fn parse_iso(value: &str) -> Option<(i32, u32, u32)> {
     Some((year, month, day))
 }
 
+pub fn parse_strict_iso(value: &str) -> Option<(i32, u32, u32)> {
+    let bytes = value.as_bytes();
+    let shape_ok = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(i, b)| match i {
+            4 | 7 => *b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if !shape_ok {
+        return None;
+    }
+    let (year, month, day) = parse_iso(value)?;
+    (year >= 1 && day <= days_in_month(year, month)).then_some((year, month, day))
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => 31,
+    }
+}
+
 /// An ISO `YYYY-MM-DD` date as `MM-DD-YYYY`, the format the Foundation's forms
 /// use. Anything unparseable is passed through.
 pub fn to_us(value: &str) -> String {

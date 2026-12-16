@@ -5,14 +5,14 @@ use leptos_router::path;
 
 use crate::pages::{
     admin::{
-        AdminActivityPage, AdminCaseDetailPage, AdminCasesPage, AdminDashboardPage,
-        AdminUserDetailPage, AdminUsersPage,
+        AdminActivityPage, AdminCasesPage, AdminDashboardPage, AdminUserDetailPage, AdminUsersPage,
     },
     bulk_properties::BulkPropertiesPage,
     case_intake::CaseIntakePage,
-    case_notes::{CaseNoteDetailPage, NewCaseNotePage},
-    case_signup::{CaseSignupDetailsPage, CaseSignupTermsPage},
+    case_notes::CaseNotePage,
+    case_signup::{CaseSignupDetailsPage, CaseSignupSentPage, CaseSignupTermsPage},
     cases::{CaseHomePage, NewCasePage},
+    closing_note::ClosingNotePage,
     contact_categories::ContactCategoriesPage,
     contact_mail::ContactMailPage,
     contacts::{ContactsPage, NewContactPage},
@@ -137,15 +137,17 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/case-signup") view=CaseSignupTermsPage />
                 <Route path=path!("/case-signup/details") view=CaseSignupDetailsPage />
                 <Route path=path!("/case-signup/verify") view=CaseSignupVerifyPage />
+                <Route path=path!("/case-signup/sent") view=CaseSignupSentPage />
                 <Route path=path!("/volunteer-signup") view=VolunteerSignupPage />
                 <Route path=path!("/volunteer-setup") view=VolunteerSetupPage />
                 <Route path=path!("/cases") view=CaseHomePage />
                 <Route path=path!("/cases/new") view=NewCasePage />
                 <Route path=path!("/intake-preview") view=IntakePreviewPage />
                 <Route path=path!("/cases/:case_id/intake") view=CaseIntakePage />
-                <Route path=path!("/cases/:case_id/notes/new") view=NewCaseNotePage />
-                <Route path=path!("/cases/:case_id/notes/:note_id") view=CaseNoteDetailPage />
+                <Route path=path!("/cases/:case_id/notes/new") view=CaseNotePage />
+                <Route path=path!("/cases/:case_id/notes/:note_id") view=CaseNotePage />
                 <Route path=path!("/cases/:case_id/legal-memos/:memo_id") view=LegalMemoPage />
+                <Route path=path!("/cases/:case_id/closing-notes/:note_id") view=ClosingNotePage />
                 <Route path=path!("/contacts") view=ContactsPage />
                 <Route path=path!("/contacts/mail") view=ContactMailPage />
                 // Declared before `/contacts/:id`, which would otherwise match
@@ -168,8 +170,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/volunteer-agreement") view=VolunteerAgreementPage />
                 <Route path=path!("/profile/:id") view=ProfilePage />
                 <Route path=path!("/admin") view=AdminDashboardPage />
-                <Route path=path!("/admin/cases") view=AdminCasesPage />
-                <Route path=path!("/admin/cases/:id") view=AdminCaseDetailPage />
+                <Route path=path!("/admin/cases/:id?") view=AdminCasesPage />
                 <Route path=path!("/admin/users") view=AdminUsersPage />
                 <Route path=path!("/admin/users/:id") view=AdminUserDetailPage />
                 <Route path=path!("/admin/activity") view=AdminActivityPage />

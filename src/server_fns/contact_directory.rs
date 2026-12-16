@@ -49,7 +49,10 @@ pub struct ContactInput {
     /// A second address shown beside the main one; mail still goes to `email`.
     #[serde(default)]
     pub secondary_email: String,
+    /// Work or main number.
     pub phone: String,
+    #[serde(default)]
+    pub mobile: String,
     pub address: String,
     pub website: String,
     pub types: Vec<ContactType>,
@@ -68,6 +71,8 @@ pub struct Contact {
     #[serde(default)]
     pub secondary_email: String,
     pub phone: String,
+    #[serde(default)]
+    pub mobile: String,
     pub address: String,
     pub website: String,
     pub types: Vec<ContactType>,
@@ -204,6 +209,7 @@ fn validate_input(mut input: ContactInput) -> Result<ContactInput, ServerFnError
     input.organization = input.organization.trim().to_string();
     input.email = input.email.trim().to_string();
     input.phone = input.phone.trim().to_string();
+    input.mobile = input.mobile.trim().to_string();
     input.address = input.address.trim().to_string();
     input.website = input.website.trim().to_string();
     input.credentials =
@@ -229,7 +235,8 @@ fn validate_input(mut input: ContactInput) -> Result<ContactInput, ServerFnError
         ("Title", &input.title),
         ("Organization", &input.organization),
         ("Email", &input.email),
-        ("Phone", &input.phone),
+        ("Work or main phone", &input.phone),
+        ("Mobile phone", &input.mobile),
         ("Address", &input.address),
         ("Website", &input.website),
     ] {

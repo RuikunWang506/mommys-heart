@@ -151,6 +151,7 @@ pub struct Brand {
     /// Support / "reply to" address surfaced in the footer so recipients know
     /// who to contact. Empty when unset.
     pub support_email: String,
+    pub public_phone: Option<String>,
 }
 
 impl Brand {
@@ -163,7 +164,17 @@ impl Brand {
                 .trim_end_matches('/')
                 .to_string(),
             support_email: env("SUPPORT_EMAIL", "support@example.org"),
+            public_phone: Some(env("ORG_PUBLIC_PHONE", "").trim().to_string())
+                .filter(|phone| !phone.is_empty()),
         }
+    }
+}
+
+impl Brand {
+    /// The brand settings, read from the environment once.
+    pub fn get() -> &'static Brand {
+        static BRAND: std::sync::OnceLock<Brand> = std::sync::OnceLock::new();
+        BRAND.get_or_init(Brand::from_env)
     }
 }
 

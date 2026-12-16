@@ -103,29 +103,14 @@ pub async fn case_groups() -> Result<Vec<DuplicateCaseGroup>, sqlx::Error> {
 pub async fn contact_groups() -> Result<Vec<DuplicateContactGroup>, sqlx::Error> {
     // A contact linked to an account takes its name, email and phone from the
     // account, as the contact directory shows it, so compare those values.
-    let key = name_key(&format!("concat_ws(' ', {FIRST}, {LAST})"));
     let sql = format!(
-        "WITH base AS (
-             SELECT ct.id, {LAST} AS last_name,
-                    {key} AS name_key,
-                    lower(btrim({EMAIL})) AS email_key,
-                    right(regexp_replace({PHONE}, '\\D', '', 'g'), 10) AS phone_key,
-                    right(regexp_replace(ct.mobile, '\\D', '', 'g'), 10) AS mobile_key
-             FROM contacts ct
-             LEFT JOIN users u ON u.id = ct.user_id
-             WHERE NOT ct.archived
-         ),
-         keys AS (
-             SELECT id, 'name' AS kind, name_key AS k FROM base WHERE btrim(last_name) <> ''
-             UNION SELECT id, 'email', email_key FROM base WHERE email_key <> ''
-             UNION SELECT id, 'phone', phone_key FROM base WHERE length(phone_key) >= 7
-             UNION SELECT id, 'phone', mobile_key FROM base WHERE length(mobile_key) >= 7
-         ),
+        "{}
          dup AS (
              SELECT kind, k FROM keys GROUP BY kind, k HAVING count(DISTINCT id) > 1
          )
          SELECT keys.kind, keys.k, keys.id FROM keys JOIN dup USING (kind, k)
-         ORDER BY keys.kind, keys.k, keys.id"
+         ORDER BY keys.kind, keys.k, keys.id",
+        contact_keys_cte()
     );
     let matches: Vec<(String, String, String)> = sqlx::query_as(&sql).fetch_all(pool()).await?;
     if matches.is_empty() {
@@ -222,6 +207,65 @@ pub async fn contact_groups() -> Result<Vec<DuplicateContactGroup>, sqlx::Error>
     });
 
     Ok(groups)
+}
+
+fn contact_keys_cte() -> String {
+    let key = name_key(&format!("concat_ws(' ', {FIRST}, {LAST})"));
+    format!(
+        "WITH base AS (
+             SELECT ct.id, {LAST} AS last_name,
+                    {key} AS name_key,
+                    lower(btrim({EMAIL})) AS email_key,
+                    right(regexp_replace({PHONE}, '\\D', '', 'g'), 10) AS phone_key,
+                    right(regexp_replace(ct.mobile, '\\D', '', 'g'), 10) AS mobile_key
+             FROM contacts ct
+             LEFT JOIN users u ON u.id = ct.user_id
+             WHERE NOT ct.archived
+         ),
+         keys AS (
+             SELECT id, 'name' AS kind, name_key AS k FROM base WHERE btrim(last_name) <> ''
+             UNION SELECT id, 'email', email_key FROM base WHERE email_key <> ''
+             UNION SELECT id, 'phone', phone_key FROM base WHERE length(phone_key) >= 7
+             UNION SELECT id, 'phone', mobile_key FROM base WHERE length(mobile_key) >= 7
+         ),"
+    )
+}
+
+pub async fn direct_matches(
+    contact_id: &str,
+) -> Result<Vec<(DuplicateContact, Vec<MatchReason>)>, sqlx::Error> {
+    let sql = format!(
+        "{}
+         mine AS (SELECT kind, k FROM keys WHERE id = $1)
+         SELECT keys.id, keys.kind FROM keys JOIN mine USING (kind, k)
+         WHERE keys.id <> $1
+         ORDER BY keys.id, keys.kind",
+        contact_keys_cte()
+    );
+    let rows: Vec<(String, String)> = sqlx::query_as(&sql)
+        .bind(contact_id)
+        .fetch_all(pool())
+        .await?;
+    let ids: Vec<String> = rows.iter().map(|(id, _)| id.clone()).collect();
+    let details = contact_details(&ids).await?;
+    let mut matches: Vec<(DuplicateContact, Vec<MatchReason>)> = Vec::new();
+    for (id, kind) in rows {
+        let reason = match kind.as_str() {
+            "email" => MatchReason::Email,
+            "phone" => MatchReason::Phone,
+            _ => MatchReason::Name,
+        };
+        match matches.iter_mut().find(|(contact, _)| contact.id == id) {
+            Some((_, reasons)) if !reasons.contains(&reason) => reasons.push(reason),
+            Some(_) => {}
+            None => {
+                if let Some(contact) = details.get(&id) {
+                    matches.push((contact.clone(), vec![reason]));
+                }
+            }
+        }
+    }
+    Ok(matches)
 }
 
 /// Display details for the given contacts, keyed by id.

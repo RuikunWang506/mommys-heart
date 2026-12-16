@@ -23,7 +23,7 @@ struct InFlight {
 pub struct Autosaver {
     save: StoredValue<SaveFn, LocalStorage>,
     in_flight: StoredValue<Rc<InFlight>, LocalStorage>,
-    no_retry: StoredValue<Option<&'static str>>,
+    no_retry: StoredValue<Vec<&'static str>>,
     paused: RwSignal<bool>,
     generation: RwSignal<u32>,
     queued: RwSignal<bool>,
@@ -38,7 +38,7 @@ impl Autosaver {
         let saver = Self {
             save: StoredValue::new_local(Rc::new(save)),
             in_flight: StoredValue::new_local(Rc::default()),
-            no_retry: StoredValue::new(None),
+            no_retry: StoredValue::new(Vec::new()),
             paused,
             generation: RwSignal::new(0),
             queued: RwSignal::new(false),
@@ -68,7 +68,12 @@ impl Autosaver {
     }
 
     pub fn no_retry_on(self, error: &'static str) -> Self {
-        self.no_retry.set_value(Some(error));
+        self.no_retry_on_any(&[error])
+    }
+
+    pub fn no_retry_on_any(self, errors: &[&'static str]) -> Self {
+        self.no_retry
+            .update_value(|list| list.extend_from_slice(errors));
         self
     }
 
@@ -149,7 +154,10 @@ impl Autosaver {
                 }
                 Err(e) => {
                     let _ = self.status.try_set(format!("Not saved: {e}"));
-                    let final_error = self.no_retry.try_get_value().flatten() == Some(e.as_str());
+                    let final_error = self
+                        .no_retry
+                        .try_with_value(|list| list.contains(&e.as_str()))
+                        == Some(true);
                     if final_error {
                         let _ = self.failed.try_set(Some(e));
                     } else if is_retry {

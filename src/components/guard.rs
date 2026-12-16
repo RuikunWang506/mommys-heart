@@ -43,12 +43,23 @@ pub fn require_operations_admin<F>(state: AppState, content: F) -> AnyView
 where
     F: Fn() -> AnyView + Send + 'static,
 {
+    require_operations_admin_or_redirect(state, "/cases".to_string(), content)
+}
+
+pub fn require_operations_admin_or_redirect<F>(
+    state: AppState,
+    fallback: String,
+    content: F,
+) -> AnyView
+where
+    F: Fn() -> AnyView + Send + 'static,
+{
     (move || {
         if state.is_authenticated() {
             if state.has_operations_admin_permissions() {
                 content()
             } else {
-                view! { <Redirect path="/cases" /> }.into_any()
+                view! { <Redirect path=fallback.clone() /> }.into_any()
             }
         } else if !state.auth_resolved.get() {
             view! { <Loading label="Loading\u{2026}" /> }.into_any()

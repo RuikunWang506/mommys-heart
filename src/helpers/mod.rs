@@ -10,6 +10,7 @@
 //! request handling — so it compiles for both the server and the WASM client.
 
 pub mod case_questionnaires;
+pub mod client_card;
 pub mod client_details;
 pub mod dates;
 pub mod format;

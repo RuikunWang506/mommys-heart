@@ -55,6 +55,25 @@ pub struct CaseContact {
     pub contact_archived: bool,
 }
 
+/// What the client gave when they signed the Service Agreement online: shown on
+/// the case Overview beside the intake answers. `None` for a case created by
+/// staff or signed on paper.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClientSignup {
+    pub legal_name: String,
+    pub email: String,
+    pub phone: String,
+    pub emergency_name: String,
+    pub emergency_relationship: String,
+    pub emergency_phone: String,
+    pub signature_name: String,
+    /// `YYYY-MM-DD HH:MM ET`, in Mommy's Heart's time zone.
+    pub signed_at: String,
+    /// Whether this viewer may download the signed agreement, which needs
+    /// access to the case's documents and not only to the case.
+    pub can_download: bool,
+}
+
 /// One case link shown from a person's record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ContactCaseLink {
@@ -107,6 +126,44 @@ pub async fn list_case_contacts(case_id: String) -> Result<Vec<CaseContact>, Ser
     case_contacts::list(&case_id)
         .await
         .map_err(ServerFnError::new)
+}
+
+/// The client's online signup details for `case_id`, behind the same checks as
+/// the case's contacts.
+#[server(prefix = "/api")]
+pub async fn case_client_signup(case_id: String) -> Result<Option<ClientSignup>, ServerFnError> {
+    use crate::server::db::client_agreements;
+    use crate::server::permissions::{require_cap, require_user};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    crate::server::permissions::require_information_management_access(&user)?;
+    crate::server_fns::crm::require_staff(&user)?;
+    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    let record = client_agreements::for_case(&case_id)
+        .await
+        .map_err(ServerFnError::new)?;
+    // The same check the download route makes, so the link is only offered to
+    // people it will work for.
+    let can_download = user.role.has_volunteer_privileges()
+        && require_cap(&user, &case_id, CaseCapability::ViewEvidence)
+            .await
+            .is_ok();
+    Ok(record.map(|record| ClientSignup {
+        legal_name: record.legal_name,
+        email: if record.email.trim().is_empty() {
+            record.account_email
+        } else {
+            record.email
+        },
+        phone: record.phone,
+        emergency_name: record.emergency_name,
+        emergency_relationship: record.emergency_relationship,
+        emergency_phone: record.emergency_phone,
+        signature_name: record.signature_name,
+        signed_at: record.signed_at,
+        can_download,
+    }))
 }
 
 /// List every case-contact row for one person through the admin read path.

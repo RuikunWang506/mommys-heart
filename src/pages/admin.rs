@@ -2,14 +2,15 @@
 
 use leptos::prelude::*;
 use leptos_router::components::Redirect;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_params_map, use_query_map};
 
 use crate::components::admin_activity::AdminActivityFeed;
 use crate::components::admin_manage_cases::ManageCases;
 use crate::components::admin_manage_users::ManageUsers;
 use crate::components::email_failures::EmailFailureLog;
-use crate::components::guard::require_operations_admin;
+use crate::components::guard::require_operations_admin_or_redirect;
 use crate::components::layout::Layout;
+use crate::helpers::format::encode_query;
 use crate::state::AppState;
 
 /// Which workspace a route shows.
@@ -28,16 +29,11 @@ pub fn AdminDashboardPage() -> impl IntoView {
 
 #[component]
 pub fn AdminCasesPage() -> impl IntoView {
-    admin_page(AdminWorkspace::Cases, None)
-}
-
-#[component]
-pub fn AdminCaseDetailPage() -> impl IntoView {
-    let params = use_params_map();
-    move || {
-        let case_id = params.read().get("id").filter(|id| !id.trim().is_empty());
-        admin_page(AdminWorkspace::Cases, case_id)
-    }
+    let case_id = use_params_map()
+        .read_untracked()
+        .get("id")
+        .filter(|id| !id.trim().is_empty());
+    admin_page(AdminWorkspace::Cases, case_id)
 }
 
 #[component]
@@ -64,9 +60,21 @@ pub fn AdminUserDetailPage() -> impl IntoView {
 fn admin_page(workspace: AdminWorkspace, selected_id: Option<String>) -> AnyView {
     let state = expect_context::<AppState>();
     let reload = RwSignal::new(0u32);
+    let fallback = match (workspace, &selected_id) {
+        (AdminWorkspace::Cases, Some(id)) => {
+            let tab = use_query_map().read_untracked().get("tab");
+            format!(
+                "/cases?case={}{}",
+                encode_query(id),
+                tab.map(|tab| format!("&tab={}", encode_query(&tab)))
+                    .unwrap_or_default()
+            )
+        }
+        _ => "/cases".to_string(),
+    };
     let selected_id = StoredValue::new(selected_id);
 
-    require_operations_admin(state, move || {
+    require_operations_admin_or_redirect(state, fallback, move || {
         let actor = state
             .current_user_summary
             .get()
@@ -75,7 +83,7 @@ fn admin_page(workspace: AdminWorkspace, selected_id: Option<String>) -> AnyView
         let actor_user_id = actor.id;
 
         let title = match workspace {
-            AdminWorkspace::Cases => "Manage Cases",
+            AdminWorkspace::Cases => "Cases",
             AdminWorkspace::Users => "Manage Users",
             AdminWorkspace::Activity => "Site Activity",
         };
@@ -114,11 +122,10 @@ fn admin_page(workspace: AdminWorkspace, selected_id: Option<String>) -> AnyView
             .into_any(),
         };
 
-        let tools = matches!(workspace, AdminWorkspace::Activity)
-            .then(|| view! { <AdminTools /> });
+        let tools = matches!(workspace, AdminWorkspace::Activity).then(|| view! { <AdminTools /> });
 
         view! {
-            <Layout title=title.to_string()>
+            <Layout title=title.to_string() hide_heading=matches!(workspace, AdminWorkspace::Cases)>
                 {content}
                 {tools}
             </Layout>

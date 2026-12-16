@@ -7,7 +7,6 @@ use crate::state::AppState;
 #[derive(Clone, Copy)]
 enum NavBadge {
     UnreadMessages,
-    PendingCaseWork,
     PendingUserWork,
 }
 
@@ -17,6 +16,7 @@ fn NavLink(
     #[prop(into)] href: String,
     label: &'static str,
     #[prop(optional)] badge: Option<NavBadge>,
+    #[prop(optional)] also: Option<&'static str>,
 ) -> impl IntoView {
     let state = expect_context::<AppState>();
     let location = use_location();
@@ -26,14 +26,11 @@ fn NavLink(
         if match_on == "/" {
             path == "/"
         } else {
-            path.starts_with(&match_on)
+            path.starts_with(&match_on) || also.is_some_and(|also| path.starts_with(also))
         }
     };
     let unread = move || match badge {
         Some(NavBadge::UnreadMessages) => state.total_unread(),
-        Some(NavBadge::PendingCaseWork) => {
-            state.cases_pending_review.get() + state.admin_case_request_pending.get()
-        }
         Some(NavBadge::PendingUserWork) => {
             state.volunteer_requests_pending.get()
                 + state.admin_role_request_pending.get()
@@ -115,7 +112,7 @@ pub fn Layout(
     view! {
         <div class="min-h-screen bg-slate-950 text-slate-100">
             <header class="sticky top-0 z-20 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-                <div class="mx-auto max-w-7xl px-4 sm:px-6">
+                <div class="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-8">
                     <div class="flex h-16 items-center gap-2 xl:gap-3">
                         <A href="/" attr:class="flex items-center gap-2 shrink-0">
                             <span class="grid h-8 w-8 place-items-center rounded-lg bg-primary-500/20 text-lg text-primary-400">
@@ -127,7 +124,7 @@ pub fn Layout(
                         </A>
 
                         <nav class="hidden xl:flex items-center gap-0.5">
-                            <NavLink href="/cases" label="Cases" />
+                            <NavLink href="/cases" also="/admin/cases" label="Cases" />
                             <NavLink href="/inbox" label="Case Chat" badge=NavBadge::UnreadMessages />
                             {move || if state.has_information_management_access() {
                                 view! {
@@ -140,11 +137,6 @@ pub fn Layout(
                             }}
                             {if has_operations_admin_permissions {
                                 view! {
-                                    <NavLink
-                                        href="/admin/cases"
-                                        label="Manage Cases"
-                                        badge=NavBadge::PendingCaseWork
-                                    />
                                     <NavLink
                                         href="/admin/users"
                                         label="Manage Users"
@@ -195,7 +187,7 @@ pub fn Layout(
                         style="padding-bottom: 0.75rem"
                         on:click=close_menu
                     >
-                        <NavLink href="/cases" label="Cases" />
+                        <NavLink href="/cases" also="/admin/cases" label="Cases" />
                         <NavLink href="/inbox" label="Case Chat" badge=NavBadge::UnreadMessages />
                         {move || if state.has_information_management_access() {
                             view! {
@@ -208,11 +200,6 @@ pub fn Layout(
                         }}
                         {if has_operations_admin_permissions {
                             view! {
-                                <NavLink
-                                    href="/admin/cases"
-                                    label="Manage Cases"
-                                    badge=NavBadge::PendingCaseWork
-                                />
                                 <NavLink
                                     href="/admin/users"
                                     label="Manage Users"
@@ -235,14 +222,14 @@ pub fn Layout(
                 </div>
             </header>
 
-            <main class="mx-auto max-w-7xl px-4 sm:px-6 py-8">
+            <main class="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-8 py-8">
                 {(!hide_heading).then(|| view! {
                     <h1 class="text-2xl font-semibold tracking-tight mb-6">{title}</h1>
                 })}
                 {children()}
             </main>
 
-            <footer class="mx-auto max-w-7xl px-4 sm:px-6 py-6 text-right text-xs text-slate-500">
+            <footer class="mx-auto max-w-[90rem] px-4 sm:px-6 lg:px-8 py-6 text-right text-xs text-slate-500">
                 {format!("v{}", env!("CARGO_PKG_VERSION"))}
             </footer>
         </div>

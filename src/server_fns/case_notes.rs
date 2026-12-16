@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::server_fns::pagination::Page;
 use crate::server_fns::users::AccountRole;
 
-pub const SAFETY_WARNING: &str = "Recording an urgent or emergency concern here does not contact emergency services or replace Mommy's Heart escalation procedures.";
+pub const SAFETY_WARNING: &str = "Recording an urgent concern here does not contact emergency services and does not replace Mommy's Heart escalation procedures. If someone is in immediate danger, follow the escalation steps first.";
 pub const MAX_SHORT_TEXT_CHARS: usize = 200;
 pub const MAX_MEDIUM_TEXT_CHARS: usize = 1_000;
 pub const MAX_LONG_TEXT_CHARS: usize = 5_000;
@@ -21,6 +21,8 @@ pub struct CaseNoteAccessSummary {
     pub can_view: bool,
     pub can_add: bool,
     pub can_inspect_drafts: bool,
+    #[serde(default)]
+    pub accepts_changes: bool,
 }
 
 macro_rules! coded_enum {
@@ -72,12 +74,12 @@ coded_enum!(CaseNoteAudience {
 });
 
 coded_enum!(CaseNoteInteractionType {
-    TelephoneCall => ("telephone_call", "Telephone call"),
+    TelephoneCall => ("telephone_call", "Phone call"),
     Email => ("email", "Email"),
-    TextMessage => ("text_message", "Text message"),
-    Videoconference => ("videoconference", "Zoom or videoconference"),
-    InPersonMeeting => ("in_person_meeting", "In-person meeting"),
-    CourtAppearance => ("court_appearance", "Court appearance"),
+    TextMessage => ("text_message", "Text"),
+    Videoconference => ("videoconference", "Video"),
+    InPersonMeeting => ("in_person_meeting", "In person"),
+    CourtAppearance => ("court_appearance", "Court"),
     ClientAccompaniment => ("client_accompaniment", "Client accompaniment"),
     InternalCasework => ("internal_casework", "Internal casework"),
     DocumentReview => ("document_review", "Document review"),
@@ -123,13 +125,13 @@ coded_enum!(CompletionOutcome {
 });
 
 coded_enum!(ServiceArea {
-    Legal => ("legal", "Legal"),
+    Legal => ("legal", "Legal assistance"),
     MentalHealth => ("mental_health", "Mental health"),
     DomesticViolenceSupport => ("domestic_violence_support", "Domestic-violence support"),
     SafetyPlanning => ("safety_planning", "Safety planning"),
     SocialServices => ("social_services", "Social services"),
     Housing => ("housing", "Housing"),
-    BenefitsPublicAssistance => ("benefits_public_assistance", "Benefits/public assistance"),
+    BenefitsPublicAssistance => ("benefits_public_assistance", "Benefits"),
     FinancialAssistance => ("financial_assistance", "Financial assistance"),
     CareerBuilding => ("career_building", "Career building"),
     Employment => ("employment", "Employment"),
@@ -139,7 +141,7 @@ coded_enum!(ServiceArea {
     Immigration => ("immigration", "Immigration"),
     Advocacy => ("advocacy", "Advocacy"),
     Referrals => ("referrals", "Referrals"),
-    CaseManagement => ("case_management", "Case management"),
+    CaseManagement => ("case_management", "Case coordination"),
     Other => ("other", "Other"),
     Unknown => ("unknown", "Unknown"),
     ClientDeclined => ("client_declined", "Client declined"),
@@ -161,10 +163,72 @@ coded_enum!(InformationSource {
 });
 
 coded_enum!(UrgencyLevel {
-    Routine => ("routine", "Routine"),
+    Routine => ("routine", "Standard"),
     Elevated => ("elevated", "Elevated"),
     Urgent => ("urgent", "Urgent"),
 });
+
+coded_enum!(UrgencyFilter {
+    NoUrgency => ("none", "No urgency"),
+    Standard => ("routine", "Standard"),
+    Elevated => ("elevated", "Elevated"),
+    Urgent => ("urgent", "Urgent"),
+});
+
+coded_enum!(ContactStatus {
+    Completed => ("completed", "Completed"),
+    Attempted => ("attempted", "Attempted"),
+    Voicemail => ("voicemail", "Voicemail"),
+    NoResponse => ("no_response", "No response"),
+});
+
+coded_enum!(NoteParticipant {
+    Client => ("client", "Client"),
+    Provider => ("provider", "Provider"),
+    Attorney => ("attorney", "Attorney"),
+    AgencyRepresentative => ("agency_representative", "Agency representative"),
+    Other => ("other", "Other"),
+});
+
+pub const CONTACT_METHODS: [(CaseNoteInteractionType, &str); 6] = [
+    (CaseNoteInteractionType::TelephoneCall, "Phone"),
+    (CaseNoteInteractionType::Email, "Email"),
+    (CaseNoteInteractionType::TextMessage, "Text"),
+    (CaseNoteInteractionType::Videoconference, "Video"),
+    (CaseNoteInteractionType::InPersonMeeting, "In person"),
+    (CaseNoteInteractionType::Other, "Other"),
+];
+
+pub const LISTED_INTERACTIONS: [CaseNoteInteractionType; 7] = [
+    CaseNoteInteractionType::TelephoneCall,
+    CaseNoteInteractionType::Email,
+    CaseNoteInteractionType::TextMessage,
+    CaseNoteInteractionType::Videoconference,
+    CaseNoteInteractionType::InPersonMeeting,
+    CaseNoteInteractionType::CourtAppearance,
+    CaseNoteInteractionType::Other,
+];
+
+pub const NOTE_PURPOSES: [ServiceArea; 8] = [
+    ServiceArea::Housing,
+    ServiceArea::BenefitsPublicAssistance,
+    ServiceArea::Employment,
+    ServiceArea::Immigration,
+    ServiceArea::MentalHealth,
+    ServiceArea::Legal,
+    ServiceArea::CaseManagement,
+    ServiceArea::Other,
+];
+
+pub const NARRATIVE_PROMPTS: [&str; 4] = [
+    "What did the client report?",
+    "What help was provided?",
+    "What barriers came up?",
+    "What was agreed?",
+];
+
+pub const MAX_FOLLOW_UPS: usize = 10;
+pub const MAX_DURATION_MINUTES: i32 = 24 * 60;
 
 coded_enum!(AddendumCategory {
     ActivityTiming => ("activity_timing", "Activity timing"),
@@ -239,6 +303,60 @@ pub struct CaseNoteDraftInput {
     pub next_steps_not_applicable: bool,
     #[serde(default)]
     pub narrative: String,
+    #[serde(default)]
+    pub total_minutes: Option<i32>,
+    #[serde(default)]
+    pub contact_status: Option<ContactStatus>,
+    #[serde(default)]
+    pub participants: Vec<NoteParticipant>,
+    #[serde(default)]
+    pub follow_ups: Vec<CaseNoteFollowUp>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseNoteFollowUp {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub assignee_id: String,
+    #[serde(default)]
+    pub assignee_name: String,
+    #[serde(default)]
+    pub due_on: String,
+    #[serde(default)]
+    pub case_plan_action_id: String,
+}
+
+impl CaseNoteFollowUp {
+    pub fn is_blank(&self) -> bool {
+        self.title.trim().is_empty() && self.due_on.trim().is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FinalizeOutcome {
+    Finalized(Box<CaseNoteDetail>),
+    Invalid {
+        errors: Vec<CaseNoteValidationError>,
+        version: String,
+        saved: bool,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedDraft {
+    pub id: String,
+    pub version: String,
+}
+
+pub const DRAFT_CHANGED_ELSEWHERE: &str =
+    "This draft changed in another tab. Reload to see the latest version.";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseNoteContext {
+    pub case_name: String,
+    pub client_name: String,
+    pub client_first_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,7 +368,7 @@ pub struct CaseNoteValidationError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValidatedCaseNoteFinalization {
     pub input: CaseNoteDraftInput,
-    pub total_minutes: i32,
+    pub total_minutes: Option<i32>,
     pub signature_name: String,
     pub accuracy_confirmed: bool,
 }
@@ -272,7 +390,15 @@ impl CaseNoteDraftInput {
         out.progress_barriers = normalize_space(&out.progress_barriers);
         out.urgency_details = normalize_space(&out.urgency_details);
         out.next_steps = normalize_space(&out.next_steps);
-        out.narrative = normalize_space(&out.narrative);
+        out.narrative = normalize_multiline(&out.narrative);
+        out.participants = dedup_choices(out.participants);
+        for follow_up in &mut out.follow_ups {
+            follow_up.title = normalize_space(&follow_up.title);
+            follow_up.assignee_id = follow_up.assignee_id.trim().to_string();
+            follow_up.due_on = follow_up.due_on.trim().to_string();
+            follow_up.assignee_name.clear();
+            follow_up.case_plan_action_id.clear();
+        }
         if out.next_steps_not_applicable {
             out.next_steps.clear();
         }
@@ -287,8 +413,25 @@ impl CaseNoteDraftInput {
         (end > start).then_some(end - start)
     }
 
-    /// Draft saves may be incomplete, but supplied dates/times and bounded text are
-    /// still validated server-side.
+    pub fn live_errors(&self) -> Vec<CaseNoteValidationError> {
+        let input = self.normalized();
+        let mut errors = input.validate_draft().err().unwrap_or_default();
+        input.check_duration(&mut errors);
+        errors
+    }
+
+    fn check_duration(&self, errors: &mut Vec<CaseNoteValidationError>) {
+        if let Some(minutes) = self.total_minutes {
+            if !(1..=MAX_DURATION_MINUTES).contains(&minutes) {
+                push_error(
+                    errors,
+                    "total_minutes",
+                    &format!("Enter a duration between 1 and {MAX_DURATION_MINUTES} minutes."),
+                );
+            }
+        }
+    }
+
     pub fn validate_draft(&self) -> Result<(), Vec<CaseNoteValidationError>> {
         let mut errors = Vec::new();
         validate_optional_date("activity_date", &self.activity_date, &mut errors);
@@ -379,156 +522,158 @@ impl CaseNoteDraftInput {
             self.information_sources.len(),
             &mut errors,
         );
+        if self.follow_ups.len() > MAX_FOLLOW_UPS {
+            push_error(
+                &mut errors,
+                "follow_ups",
+                &format!("Add no more than {MAX_FOLLOW_UPS} follow-up tasks."),
+            );
+        }
+        for (index, follow_up) in self.follow_ups.iter().enumerate() {
+            validate_text(
+                &follow_up_field(index, "title"),
+                &follow_up.title,
+                MAX_SHORT_TEXT_CHARS,
+                &mut errors,
+            );
+            validate_optional_date(&follow_up_field(index, "due_on"), &follow_up.due_on, &mut errors);
+        }
         finish_validation(errors)
     }
 
-    pub fn validate_for_finalization(
+    pub fn finalization_errors(
         &self,
-        today: &str,
-        typed_signature_name: &str,
-        current_full_name: &str,
-        accuracy_confirmed: bool,
-    ) -> Result<ValidatedCaseNoteFinalization, Vec<CaseNoteValidationError>> {
-        let input = self.normalized();
+        now: &str,
+        assignee_ids: Option<&[String]>,
+    ) -> (CaseNoteDraftInput, Vec<CaseNoteValidationError>) {
+        let mut input = self.normalized();
+        input.narrative = strip_unanswered_prompts(&input.narrative);
         let mut errors = input.validate_draft().err().unwrap_or_default();
+        let today = now.get(..10).unwrap_or_default();
+        let now_time = now.get(11..16).unwrap_or_default();
 
-        if input.activity_date.is_empty() {
-            push_error(&mut errors, "activity_date", "Activity date is required.");
-        } else if parse_date(&input.activity_date).is_some() && input.activity_date.as_str() > today
+        if input.activity_date.is_empty() || input.start_time.is_empty() {
+            push_error(
+                &mut errors,
+                "activity_date",
+                "Enter the date and time of the contact.",
+            );
+        } else if parse_date(&input.activity_date).is_some()
+            && (input.activity_date.as_str() > today
+                || (input.activity_date == today
+                    && parse_time_minutes(&input.start_time).unwrap_or(0)
+                        > parse_time_minutes(now_time).unwrap_or(0) + FUTURE_SLACK_MINUTES))
         {
             push_error(
                 &mut errors,
                 "activity_date",
-                "Activity date cannot be in the future.",
+                "This is in the future. Enter when the contact happened.",
             );
         }
-
-        if input.start_time.is_empty() {
-            push_error(&mut errors, "start_time", "Start time is required.");
-        }
-        if input.end_time.is_empty() {
-            push_error(&mut errors, "end_time", "End time is required.");
-        }
-        let total_minutes = match input.calculated_total_minutes() {
-            Some(minutes) => minutes,
-            None => {
-                push_error(
-                    &mut errors,
-                    "total_minutes",
-                    "A valid start and end time are required.",
-                );
-                0
-            }
-        };
-        if input.activity_date != today && input.delayed_entry_reason.is_empty() {
+        if !input.activity_date.is_empty()
+            && input.activity_date.as_str() < today
+            && input.delayed_entry_reason.is_empty()
+        {
             push_error(
                 &mut errors,
                 "delayed_entry_reason",
-                "Delayed entry reason is required when the activity date is not today.",
+                "Say why this note is being written after the day of the contact.",
             );
         }
+        input.check_duration(&mut errors);
         if input.primary_interaction.is_none() {
             push_error(
                 &mut errors,
                 "primary_interaction",
-                "Primary interaction is required.",
+                "Choose how you were in contact.",
             );
         }
-        if input.contact_category.is_none() {
+        if input.contact_status.is_none() {
             push_error(
                 &mut errors,
-                "contact_category",
-                "Contact category is required.",
-            );
-        }
-        if input.contact_direction.is_none() {
-            push_error(
-                &mut errors,
-                "contact_direction",
-                "Contact direction is required.",
-            );
-        }
-        if input.completion_outcome.is_none() {
-            push_error(
-                &mut errors,
-                "completion_outcome",
-                "Completion outcome is required.",
-            );
-        }
-        if input.service_areas.is_empty() {
-            push_error(
-                &mut errors,
-                "service_areas",
-                "At least one service area is required.",
-            );
-        }
-        require_text(
-            &input.purpose,
-            "purpose",
-            "Purpose/objective is required.",
-            &mut errors,
-        );
-        require_text(
-            &input.actions_taken,
-            "actions_taken",
-            "Actions taken are required.",
-            &mut errors,
-        );
-        require_text(
-            &input.outcome_response,
-            "outcome_response",
-            "Client response/outcome is required.",
-            &mut errors,
-        );
-        match input.urgency {
-            None => push_error(&mut errors, "urgency", "Urgency is required."),
-            Some(UrgencyLevel::Routine) => {}
-            Some(_) if input.urgency_details.is_empty() => push_error(
-                &mut errors,
-                "urgency_details",
-                "Elevated or urgent notes require urgency details.",
-            ),
-            Some(_) => {}
-        }
-        if input.next_steps.is_empty() && !input.next_steps_not_applicable {
-            push_error(
-                &mut errors,
-                "next_steps",
-                "Next steps are required unless marked not applicable.",
+                "contact_status",
+                "Choose how the contact went, even if no one answered.",
             );
         }
         require_text(
             &input.narrative,
             "narrative",
-            "A concise factual narrative is required.",
+            "Write what happened before finalizing.",
             &mut errors,
         );
+        for (index, follow_up) in input.follow_ups.iter().enumerate() {
+            if follow_up.is_blank() {
+                continue;
+            }
+            if follow_up.title.is_empty() {
+                push_error(
+                    &mut errors,
+                    &follow_up_field(index, "title"),
+                    "Say what needs to happen.",
+                );
+            }
+            let known_assignee = assignee_ids
+                .map(|ids| ids.contains(&follow_up.assignee_id))
+                .unwrap_or(true);
+            if follow_up.assignee_id.is_empty() || !known_assignee {
+                push_error(
+                    &mut errors,
+                    &follow_up_field(index, "assignee_id"),
+                    "Choose someone who is on this case.",
+                );
+            }
+            if follow_up.due_on.is_empty() {
+                push_error(
+                    &mut errors,
+                    &follow_up_field(index, "due_on"),
+                    "Pick a due date.",
+                );
+            } else if parse_date(&follow_up.due_on).is_some() && follow_up.due_on.as_str() < today {
+                push_error(
+                    &mut errors,
+                    &follow_up_field(index, "due_on"),
+                    "This date has passed. Pick today or later.",
+                );
+            }
+        }
 
+        (input, errors)
+    }
+
+    pub fn validate_for_finalization(
+        &self,
+        now: &str,
+        typed_signature_name: &str,
+        current_full_name: &str,
+        accuracy_confirmed: bool,
+        assignee_ids: Option<&[String]>,
+    ) -> Result<ValidatedCaseNoteFinalization, Vec<CaseNoteValidationError>> {
+        let (input, mut errors) = self.finalization_errors(now, assignee_ids);
         let signature_name = normalize_space(typed_signature_name);
         let current_full_name = normalize_space(current_full_name);
+        if !accuracy_confirmed {
+            push_error(
+                &mut errors,
+                "accuracy_confirmed",
+                "Confirm the note is accurate.",
+            );
+        }
         if signature_name.is_empty() {
             push_error(
                 &mut errors,
                 "signature_name",
-                "Type your full name to finalize the note.",
+                "Type your full name to sign the note.",
             );
         } else if signature_name != current_full_name {
             push_error(
                 &mut errors,
                 "signature_name",
-                "Signature name must match your current account name.",
-            );
-        }
-
-        if !accuracy_confirmed {
-            push_error(
-                &mut errors,
-                "accuracy_confirmed",
-                "Confirm accuracy before finalizing.",
+                "Type your name exactly as it appears on your account.",
             );
         }
 
         if errors.is_empty() {
+            let total_minutes = input.total_minutes.or_else(|| input.calculated_total_minutes());
             Ok(ValidatedCaseNoteFinalization {
                 input,
                 total_minutes,
@@ -540,6 +685,88 @@ impl CaseNoteDraftInput {
         }
     }
 }
+
+pub fn strip_unanswered_prompts(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if NARRATIVE_PROMPTS.contains(&lines[i].trim()) {
+            let mut end = i + 1;
+            while end < lines.len() && !NARRATIVE_PROMPTS.contains(&lines[end].trim()) {
+                end += 1;
+            }
+            if lines[i + 1..end].iter().all(|line| line.trim().is_empty()) {
+                i = end;
+                continue;
+            }
+        }
+        kept.push(lines[i]);
+        i += 1;
+    }
+    kept.join("\n").trim().to_string()
+}
+
+pub fn has_prompts(text: &str) -> bool {
+    text.lines().any(|line| NARRATIVE_PROMPTS.contains(&line.trim()))
+}
+
+pub fn fold_v1_fields(draft: &mut CaseNoteDraftInput) {
+    let choice = |label: &'static str, value: Option<&'static str>| {
+        (label, value.map(str::to_string).unwrap_or_default())
+    };
+    let sources = draft
+        .information_sources
+        .iter()
+        .map(|source| source.label())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let next_steps = if draft.next_steps.trim().is_empty() && draft.next_steps_not_applicable {
+        "Not applicable".to_string()
+    } else {
+        std::mem::take(&mut draft.next_steps)
+    };
+    let sections = [
+        ("Location", std::mem::take(&mut draft.location)),
+        ("Participants", std::mem::take(&mut draft.participant_summary)),
+        choice("Contact category", draft.contact_category.take().map(|v| v.label())),
+        choice("Contact direction", draft.contact_direction.take().map(|v| v.label())),
+        choice("Completion outcome", draft.completion_outcome.take().map(|v| v.label())),
+        ("Purpose", std::mem::take(&mut draft.purpose)),
+        ("Client reported", std::mem::take(&mut draft.client_reported_info)),
+        ("Verified or observed", std::mem::take(&mut draft.verified_observed_info)),
+        ("Information sources", sources),
+        ("Actions taken", std::mem::take(&mut draft.actions_taken)),
+        ("Outcome or response", std::mem::take(&mut draft.outcome_response)),
+        ("Progress and barriers", std::mem::take(&mut draft.progress_barriers)),
+        choice("Urgency", draft.urgency.take().map(|v| v.label())),
+        ("Urgency details", std::mem::take(&mut draft.urgency_details)),
+        ("Next steps", next_steps),
+    ];
+    let mut narrative = draft.narrative.trim().to_string();
+    for (label, text) in sections {
+        if text.trim().is_empty() {
+            continue;
+        }
+        if !narrative.is_empty() {
+            narrative.push_str("\n\n");
+        }
+        narrative.push_str(&format!("{label}: {}", text.trim()));
+    }
+    draft.narrative = narrative;
+    if draft.total_minutes.is_none() {
+        draft.total_minutes = draft.calculated_total_minutes();
+    }
+    draft.end_time.clear();
+    draft.information_sources.clear();
+    draft.next_steps_not_applicable = false;
+}
+
+pub fn follow_up_field(index: usize, field: &str) -> String {
+    format!("follow_ups.{index}.{field}")
+}
+
+const FUTURE_SLACK_MINUTES: i32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaseNoteAddendumInput {
@@ -638,7 +865,7 @@ pub struct CaseNoteListFilters {
     #[serde(default)]
     pub state: Option<CaseNoteState>,
     #[serde(default)]
-    pub urgency: Option<UrgencyLevel>,
+    pub urgency: Option<UrgencyFilter>,
     #[serde(default)]
     pub keyword: String,
 }
@@ -704,6 +931,8 @@ pub struct CaseNoteListItem {
     pub primary_interaction: Option<CaseNoteInteractionType>,
     pub urgency: Option<UrgencyLevel>,
     pub addendum_count: i64,
+    #[serde(default)]
+    pub excerpt: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -722,6 +951,10 @@ pub struct CaseNoteDetail {
     pub signature_name: String,
     pub signature_signed_at: String,
     pub total_minutes: Option<i32>,
+    #[serde(default)]
+    pub form_version: i16,
+    #[serde(default)]
+    pub version: String,
     pub draft: CaseNoteDraftInput,
     /// Free-text body for migrated legacy notes only. Structured notes keep their
     /// content in `draft` and clients never receive this detail type.
@@ -804,7 +1037,11 @@ pub async fn case_note_access(case_id: String) -> Result<CaseNoteAccessSummary, 
         return Ok(CaseNoteAccessSummary::default());
     }
     let capabilities = capabilities_on(&user, &case_id).await.unwrap_or_default();
+    let accepts_changes = crate::server::db::case_notes::case_accepts_changes(&case_id)
+        .await
+        .map_err(note_error)?;
     Ok(CaseNoteAccessSummary {
+        accepts_changes,
         can_view: capabilities.contains(&CaseCapability::ViewCase),
         can_add: capabilities.contains(&CaseCapability::AddNotes),
         can_inspect_drafts: user.role.has_operations_admin_permissions()
@@ -829,7 +1066,7 @@ pub async fn list_case_notes(
     let filters = filters.validate().map_err(validation_text)?;
     case_notes::page(&case_id, &filters, offset, limit, &user)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
@@ -847,16 +1084,29 @@ pub async fn load_case_note(note_id: String) -> Result<Option<CaseNoteDetail>, S
         user.role.has_operations_admin_permissions(),
     )
     .await
-    .map_err(ServerFnError::new)
+    .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
-pub async fn create_and_finalize_case_note(
+pub async fn load_case_note_context(case_id: String) -> Result<CaseNoteContext, ServerFnError> {
+    use crate::server::db::case_notes;
+    use crate::server::permissions::{require_cap, require_user};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_staff(&user)?;
+    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    case_notes::context(&case_id)
+        .await
+        .map_err(note_error)?
+        .ok_or_else(|| ServerFnError::new("Case not found."))
+}
+
+#[server(prefix = "/api")]
+pub async fn create_case_note_draft(
     case_id: String,
     draft: CaseNoteDraftInput,
-    signature_name: String,
-    accuracy_confirmed: bool,
-) -> Result<CaseNoteDetail, ServerFnError> {
+) -> Result<SavedDraft, ServerFnError> {
     use crate::server::db::case_notes;
     use crate::server::permissions::{require_cap, require_user};
     use crate::server_fns::capabilities::CaseCapability;
@@ -864,26 +1114,19 @@ pub async fn create_and_finalize_case_note(
     let user = require_user().await?;
     require_staff(&user)?;
     require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
-    let today = today_local();
-    let finalization = draft
-        .validate_for_finalization(
-            &today,
-            &signature_name,
-            &user.full_name(),
-            accuracy_confirmed,
-        )
-        .map_err(validation_text)?;
-    case_notes::create_finalized(&case_id, &user, &finalization)
+    let draft = draft.normalized();
+    draft.validate_draft().map_err(validation_text)?;
+    case_notes::create_draft(&case_id, &user, &draft)
         .await
-        .map(file_after_finalizing)
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
 pub async fn save_case_note_draft(
     note_id: String,
     draft: CaseNoteDraftInput,
-) -> Result<CaseNoteDetail, ServerFnError> {
+    version: String,
+) -> Result<SavedDraft, ServerFnError> {
     use crate::server::db::case_notes;
     use crate::server::permissions::require_user;
     use crate::server_fns::capabilities::CaseCapability;
@@ -893,9 +1136,9 @@ pub async fn save_case_note_draft(
     let _case_id = authorized_note_case(&user, &note_id, CaseCapability::AddNotes).await?;
     let draft = draft.normalized();
     draft.validate_draft().map_err(validation_text)?;
-    case_notes::save_draft(&note_id, &user, &draft)
+    case_notes::save_draft(&note_id, &user, &draft, &version)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
@@ -904,27 +1147,46 @@ pub async fn finalize_case_note_draft(
     draft: CaseNoteDraftInput,
     signature_name: String,
     accuracy_confirmed: bool,
-) -> Result<CaseNoteDetail, ServerFnError> {
-    use crate::server::db::case_notes;
+    client_now: String,
+    utc_offset_minutes: i32,
+    version: String,
+) -> Result<FinalizeOutcome, ServerFnError> {
+    use crate::server::db::{case_notes, case_plan};
     use crate::server::permissions::require_user;
     use crate::server_fns::capabilities::CaseCapability;
 
     let user = require_user().await?;
     require_staff(&user)?;
-    let _case_id = authorized_note_case(&user, &note_id, CaseCapability::AddNotes).await?;
-    let today = today_local();
-    let finalization = draft
-        .validate_for_finalization(
-            &today,
-            &signature_name,
-            &user.full_name(),
-            accuracy_confirmed,
-        )
-        .map_err(validation_text)?;
-    case_notes::finalize_draft(&note_id, &user, &finalization)
+    let case_id = authorized_note_case(&user, &note_id, CaseCapability::AddNotes).await?;
+    let now = client_local_now(&client_now, utc_offset_minutes)?;
+    let saved = draft.normalized();
+    if let Err(errors) = saved.validate_draft() {
+        return Ok(FinalizeOutcome::Invalid { errors, version, saved: false });
+    }
+    let assignee_ids = case_plan::assignees(&case_id)
         .await
-        .map(file_after_finalizing)
-        .map_err(ServerFnError::new)
+        .map_err(note_error)?
+        .into_iter()
+        .map(|assignee| assignee.id)
+        .collect::<Vec<_>>();
+    let finalization = saved.validate_for_finalization(
+        &now,
+        &signature_name,
+        &user.full_name(),
+        accuracy_confirmed,
+        Some(&assignee_ids),
+    );
+    match case_notes::save_and_finalize(&note_id, &user, &saved, &version, finalization)
+        .await
+        .map_err(note_error)?
+    {
+        case_notes::SaveAndFinalize::Finalized(detail) => {
+            Ok(FinalizeOutcome::Finalized(Box::new(file_after_finalizing(*detail))))
+        }
+        case_notes::SaveAndFinalize::Invalid { errors, version } => {
+            Ok(FinalizeOutcome::Invalid { errors, version, saved: true })
+        }
+    }
 }
 
 #[server(prefix = "/api")]
@@ -938,7 +1200,7 @@ pub async fn discard_case_note_draft(note_id: String) -> Result<(), ServerFnErro
     let _case_id = authorized_note_case(&user, &note_id, CaseCapability::AddNotes).await?;
     case_notes::discard_draft(&note_id, &user)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
@@ -955,7 +1217,7 @@ pub async fn admin_inspect_case_note_draft(
     let _case_id = authorized_note_case(&user, &note_id, CaseCapability::ViewCase).await?;
     case_notes::admin_inspect_draft(&note_id, &user)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[server(prefix = "/api")]
@@ -973,7 +1235,7 @@ pub async fn add_case_note_addendum(
     let input = input.validate(&user.full_name()).map_err(validation_text)?;
     let addendum = case_notes::add_addendum(&note_id, &user, &input)
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(note_error)?;
     // The filed document always carries the whole record, so an addendum means
     // the document is written again with it included.
     crate::server::case_note_records::file_note_in_background(note_id);
@@ -999,7 +1261,7 @@ pub async fn load_case_note_document(note_id: String) -> Result<CaseNoteDocument
     // Only a note this account may actually read has a document to point at.
     let Some(detail) = case_notes::get_visible(&note_id, &user, false)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(note_error)?
     else {
         return Ok(CaseNoteDocument::default());
     };
@@ -1057,7 +1319,7 @@ pub async fn list_case_note_audit(
     require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
     case_notes::audit_page(&case_id, &note_id, offset, limit, &user)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(note_error)
 }
 
 #[cfg(feature = "ssr")]
@@ -1080,8 +1342,24 @@ async fn authorized_note_case(
 }
 
 #[cfg(feature = "ssr")]
-fn today_local() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+fn client_local_now(client_now: &str, utc_offset_minutes: i32) -> Result<String, ServerFnError> {
+    const MAX_DRIFT_MINUTES: i64 = 14 * 60;
+    const ROUNDING_SLACK_MINUTES: i64 = 1;
+    let wrong_clock = || {
+        ServerFnError::new(
+            "Your device's date looks wrong. Check the clock on this device and try again.",
+        )
+    };
+    if i64::from(utc_offset_minutes).abs() > MAX_DRIFT_MINUTES {
+        return Err(wrong_clock());
+    }
+    let parsed = chrono::NaiveDateTime::parse_from_str(client_now.trim(), "%Y-%m-%d %H:%M")
+        .map_err(|_| ServerFnError::new("Your device sent an unreadable date. Reload the page and try again."))?;
+    let drift = (parsed - chrono::Utc::now().naive_utc()).num_minutes().abs();
+    if drift > MAX_DRIFT_MINUTES + ROUNDING_SLACK_MINUTES {
+        return Err(wrong_clock());
+    }
+    Ok(parsed.format("%Y-%m-%d %H:%M").to_string())
 }
 
 /// File a just-finalized note's document, without making the author wait for
@@ -1108,16 +1386,34 @@ fn require_staff(user: &crate::server_fns::users::User) -> Result<(), ServerFnEr
 }
 
 #[cfg(feature = "ssr")]
-fn validation_text(errors: Vec<CaseNoteValidationError>) -> ServerFnError {
-    ServerFnError::new(validation_message(&errors))
+fn note_error(error: sqlx::Error) -> ServerFnError {
+    match error {
+        sqlx::Error::Protocol(message) => ServerFnError::new(message),
+        other => {
+            tracing::error!("case notes: {other}");
+            ServerFnError::new("Case notes are unavailable right now. Try again in a moment.")
+        }
+    }
 }
 
-pub fn validation_message(errors: &[CaseNoteValidationError]) -> String {
-    errors
-        .iter()
-        .map(|e| format!("{}: {}", e.field, e.message))
+#[cfg(feature = "ssr")]
+fn validation_text(errors: Vec<CaseNoteValidationError>) -> ServerFnError {
+    ServerFnError::new(
+        errors
+            .iter()
+            .map(|e| e.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+pub fn normalize_multiline(s: &str) -> String {
+    s.lines()
+        .map(str::trim_end)
         .collect::<Vec<_>>()
-        .join(" ")
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
 pub fn normalize_space(s: &str) -> String {

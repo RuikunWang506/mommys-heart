@@ -188,6 +188,10 @@ fn render(contacts: &[Contact]) -> Result<Vec<u8>, String> {
             width: 18.0,
         },
         Column {
+            header: "Mobile",
+            width: 18.0,
+        },
+        Column {
             header: "Address",
             width: 36.0,
         },
@@ -228,6 +232,7 @@ fn render(contacts: &[Contact]) -> Result<Vec<u8>, String> {
                 c.email.clone(),
                 c.secondary_email.clone(),
                 c.phone.clone(),
+                c.mobile.clone(),
                 c.address.clone(),
                 c.website.clone(),
                 c.types

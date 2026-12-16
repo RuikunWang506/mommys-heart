@@ -264,12 +264,11 @@ pub async fn resend_mfa() -> Result<(), ServerFnError> {
 }
 
 /// Minimum password length for new accounts.
-#[cfg(feature = "ssr")]
 pub const MIN_PASSWORD_LENGTH: usize = 8;
 
 /// Upper bound for free-text account fields (names).
 #[cfg(feature = "ssr")]
-const MAX_NAME_LENGTH: usize = 100;
+const MAX_NAME_LENGTH: usize = crate::helpers::client_details::MAX_NAME_PART_CHARS;
 
 /// Upper bound for an email address, matching the practical SMTP limit.
 #[cfg(feature = "ssr")]
@@ -302,8 +301,7 @@ pub(crate) fn validate_confirmed_email(
 }
 
 /// Upper bound for a password, so hashing cost stays bounded.
-#[cfg(feature = "ssr")]
-const MAX_PASSWORD_LENGTH: usize = 200;
+pub const MAX_PASSWORD_LENGTH: usize = 200;
 
 /// Reject a password that is too short or implausibly long.
 #[cfg(feature = "ssr")]
@@ -353,7 +351,16 @@ pub const SIGNUP_SERVICES_KEY: &str = "Services requested at signup";
 
 /// Cap on that answer. The public form is deliberately a few sentences, not an
 /// intake: the full questionnaire is completed with a volunteer afterwards.
-pub const SIGNUP_SUMMARY_MAX_CHARS: usize = 2000;
+pub const SIGNUP_SUMMARY_MAX_CHARS: usize = crate::helpers::client_details::MAX_MESSAGE_CHARS;
+
+#[cfg(feature = "ssr")]
+const SIGNUP_FAILED: &str = "We couldn't finish your application. Please try again or contact us.";
+
+#[cfg(feature = "ssr")]
+fn signup_failed(error: impl std::fmt::Display) -> ServerFnError {
+    tracing::error!(%error, "client case signup failed");
+    ServerFnError::new(SIGNUP_FAILED)
+}
 
 /// Begin a client signup that will create both an account and a case after email
 /// verification. The client has already accepted the Terms and Conditions to
@@ -367,9 +374,6 @@ pub const SIGNUP_SUMMARY_MAX_CHARS: usize = 2000;
 /// that is only in flight between signup and email verification.
 #[server(prefix = "/api")]
 pub async fn register_case_signup(
-    first_name: String,
-    last_name: String,
-    email: String,
     password: String,
     password_confirmation: String,
     intake_json: String,
@@ -385,20 +389,6 @@ pub async fn register_case_signup(
 
     cleanup_expired_registrations().await;
 
-    let first_name = first_name.trim().to_string();
-    let last_name = last_name.trim().to_string();
-    let email = email.trim().to_lowercase();
-    if first_name.is_empty() || last_name.is_empty() || email.is_empty() || password.is_empty() {
-        return Err(ServerFnError::new(
-            "Please fill in first name, last name, email, and password.",
-        ));
-    }
-    if password != password_confirmation {
-        return Err(ServerFnError::new("The passwords do not match."));
-    }
-    validate_account_lengths(&first_name, &last_name, &email)?;
-    validate_password(&password)?;
-
     // Consent is checked here, not just in the browser: a form posted without
     // the current terms version never saw the wording it claims to accept.
     if !crate::helpers::terms::is_current(terms_version.trim()) {
@@ -413,16 +403,20 @@ pub async fn register_case_signup(
     let agreement_details = agreement_details.normalized();
     agreement_details.validate().map_err(ServerFnError::new)?;
     let agreement_details_json =
-        serde_json::to_string(&agreement_details).map_err(ServerFnError::new)?;
+        serde_json::to_string(&agreement_details).map_err(signup_failed)?;
 
-    // The public form asks only what the client needs help with; a volunteer
-    // completes the full intake questionnaire with them afterwards.
-    let intake_json = intake_json.trim().to_string();
-    if intake_json.is_empty() {
-        return Err(ServerFnError::new(
-            "Please tell us briefly what you need help with.",
-        ));
+    let (first_name, last_name) = agreement_details.account_names();
+    let email = agreement_details.email.clone();
+    if password.is_empty() {
+        return Err(ServerFnError::new("Please choose a password."));
     }
+    if password != password_confirmation {
+        return Err(ServerFnError::new("The passwords do not match."));
+    }
+    validate_account_lengths(&first_name, &last_name, &email)?;
+    validate_password(&password)?;
+
+    let intake_json = intake_json.trim().to_string();
     if intake_json.chars().count() > SIGNUP_SUMMARY_MAX_CHARS {
         return Err(ServerFnError::new(format!(
             "Please keep this under {SIGNUP_SUMMARY_MAX_CHARS} characters; we will take the details when we speak."
@@ -431,7 +425,7 @@ pub async fn register_case_signup(
 
     if let Some(seconds) = throttle::seconds_locked(throttle::Action::Register, &email)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(signup_failed)?
     {
         let minutes = throttle::minutes_remaining(seconds);
         return Err(ServerFnError::new(format!(
@@ -441,7 +435,7 @@ pub async fn register_case_signup(
     }
     if users::email_exists(&email)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(signup_failed)?
     {
         return Err(ServerFnError::new(
             "An account with that email already exists.",
@@ -450,14 +444,14 @@ pub async fn register_case_signup(
     // Counted only once a code is actually sent. See `register`.
     let _ = throttle::record_failure(throttle::Action::Register, &email).await;
 
-    let password_hash = hash_password(&password).map_err(ServerFnError::new)?;
+    let password_hash = hash_password(&password).map_err(signup_failed)?;
     let account = PendingAccount {
         first_name,
         last_name,
         email: email.clone(),
         password_hash,
     };
-    let case_id = ids::next(pool(), "c").await.map_err(ServerFnError::new)?;
+    let case_id = ids::next(pool(), "c").await.map_err(signup_failed)?;
     let signup = PendingCaseSignup {
         case_id,
         case_name: format!("{} case", account.full_name()),
@@ -469,7 +463,7 @@ pub async fn register_case_signup(
     let code = generate_code();
     pending_registrations::create_case_signup(&challenge, &account, &signup, &code)
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
 
     if let Err(error) =
         auth_email::send_email_verification(&email, &account.full_name(), &code).await
@@ -506,20 +500,20 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
         ServerFnError::new("Your sign-up session expired. Please register again.")
     })?;
 
-    let mut tx = pool().begin().await.map_err(ServerFnError::new)?;
+    let mut tx = pool().begin().await.map_err(signup_failed)?;
     let pending = match pending_registrations::verify_in(&mut tx, &challenge, code)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(signup_failed)?
     {
         Verify::Ok(pending) => pending,
         Verify::WrongCode => {
-            tx.commit().await.map_err(ServerFnError::new)?;
+            tx.commit().await.map_err(signup_failed)?;
             return Err(ServerFnError::new(
                 "That code is incorrect. Please try again.",
             ));
         }
         Verify::Expired => {
-            tx.commit().await.map_err(ServerFnError::new)?;
+            tx.commit().await.map_err(signup_failed)?;
             append_cookie(clear_register_cookie())?;
             return Err(ServerFnError::new(
                 "Your code has expired. Please register again.",
@@ -544,9 +538,9 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
             .bind(&account.email)
             .fetch_one(&mut *tx)
             .await
-            .map_err(ServerFnError::new)?;
+            .map_err(signup_failed)?;
     if email_exists {
-        tx.commit().await.map_err(ServerFnError::new)?;
+        tx.commit().await.map_err(signup_failed)?;
         append_cookie(clear_register_cookie())?;
         return Err(ServerFnError::new(
             "An account with that email already exists.",
@@ -568,19 +562,19 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
         AccountRole::Client,
     )
     .await
-    .map_err(ServerFnError::new)?;
+    .map_err(signup_failed)?;
 
     // REQ-CRM-048: contact/case audit rows created below inherit the new
     // account's stable identity while keeping the registration name snapshot.
     crate::server::db::audit::set_actor_in_transaction(&mut tx, &id)
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
 
     // Every registration creates a client account, so it gets the client record
     // that `users` is the base of, in the same transaction.
     clients::insert_in(&mut tx, &id)
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
 
     let contact_id = contacts::create_linked_in(
         &mut tx,
@@ -596,7 +590,7 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
         &account.full_name(),
     )
     .await
-    .map_err(ServerFnError::new)?;
+    .map_err(signup_failed)?;
 
     if let Some(signup) = pending.case_signup {
         // Staged as JSON on the pending row; a row written before this agreement
@@ -614,10 +608,18 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
                 section: crate::helpers::sections::INTAKE.to_string(),
                 visibility: crate::helpers::visibility::Visibility::VolunteerOnly,
             };
-        let summary = vec![
-            volunteer_only(SIGNUP_SUMMARY_KEY, signup.intake_json.clone()),
-            volunteer_only(SIGNUP_SERVICES_KEY, agreement.services_line()),
-        ];
+        let mut summary = vec![volunteer_only(SIGNUP_SERVICES_KEY, agreement.services_line())];
+        // The message is optional, so only record it when given.
+        if !signup.intake_json.is_empty() {
+            summary.insert(0, volunteer_only(SIGNUP_SUMMARY_KEY, signup.intake_json.clone()));
+        }
+        let referral = agreement.referral_source();
+        if !referral.is_empty() {
+            summary.push(volunteer_only(
+                crate::helpers::new_case_fields::REFERRAL_SOURCE,
+                referral,
+            ));
+        }
         cases::create_from_signup_in(
             &mut tx,
             &signup.case_id,
@@ -628,7 +630,7 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
             &signup.terms_version,
         )
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
         // The signature that agreement was given under, filed with the case it
         // was given for.
         client_agreements::insert_in(
@@ -639,7 +641,7 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
             &agreement,
         )
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
         case_contacts::add_in(
             &mut tx,
             &signup.case_id,
@@ -650,11 +652,11 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
             &account.full_name(),
         )
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
         if let Some(emergency) = emergency_contact_input(&agreement, &signup.case_id) {
             let emergency_id = contacts::create_in(&mut tx, &emergency, &account.full_name())
                 .await
-                .map_err(ServerFnError::new)?;
+                .map_err(signup_failed)?;
             case_contacts::add_in(
                 &mut tx,
                 &signup.case_id,
@@ -665,10 +667,10 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
                 &account.full_name(),
             )
             .await
-            .map_err(ServerFnError::new)?;
+            .map_err(signup_failed)?;
         }
     }
-    tx.commit().await.map_err(ServerFnError::new)?;
+    tx.commit().await.map_err(signup_failed)?;
 
     // The signup's case needs its document folder too. After the commit, and
     // best-effort, for the same reasons as [`cases::create`]: a network call
@@ -684,14 +686,14 @@ pub async fn verify_registration(code: String) -> Result<User, ServerFnError> {
 
     let user = users::get(&id)
         .await
-        .map_err(ServerFnError::new)?
-        .ok_or_else(|| ServerFnError::new("User disappeared after insert."))?;
+        .map_err(signup_failed)?
+        .ok_or_else(|| signup_failed("user disappeared after insert"))?;
 
     // Verified sign-up succeeded: clear the abuse counter for this email.
     let _ = throttle::clear(throttle::Action::Register, &account.email).await;
     let _ = throttle::clear(throttle::Action::ResendCode, &account.email).await;
 
-    let raw = sessions::create(&id).await.map_err(ServerFnError::new)?;
+    let raw = sessions::create(&id).await.map_err(signup_failed)?;
     append_cookie(build_session_cookie(raw))?;
     append_cookie(clear_register_cookie())?;
     Ok(user)
@@ -711,7 +713,7 @@ pub async fn resend_registration_code() -> Result<(), ServerFnError> {
     })?;
     let account = match pending_registrations::account_for(&challenge)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(signup_failed)?
     {
         Some(account) => account,
         None => {
@@ -726,7 +728,7 @@ pub async fn resend_registration_code() -> Result<(), ServerFnError> {
     // without this it bypasses the `Register` throttle entirely.
     if let Some(seconds) = throttle::seconds_locked(throttle::Action::ResendCode, &account.email)
         .await
-        .map_err(ServerFnError::new)?
+        .map_err(signup_failed)?
     {
         let minutes = throttle::minutes_remaining(seconds);
         return Err(ServerFnError::new(format!(
@@ -739,7 +741,7 @@ pub async fn resend_registration_code() -> Result<(), ServerFnError> {
     let code = generate_code();
     pending_registrations::rotate_code(&challenge, &code)
         .await
-        .map_err(ServerFnError::new)?;
+        .map_err(signup_failed)?;
     auth_email::send_email_verification(&account.email, &account.full_name(), &code)
         .await
         .map_err(|e| {

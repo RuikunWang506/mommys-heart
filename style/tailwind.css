@@ -153,3 +153,28 @@
     }
   }
 }
+
+.apply-page :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-info-600);
+  outline-offset: 2px;
+}
+
+.apply-agreement::-webkit-scrollbar {
+  width: 14px;
+}
+
+.apply-agreement::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.apply-agreement::-webkit-scrollbar-thumb {
+  background-color: #c9bba6;
+  border: 4px solid #fff;
+  border-radius: 999px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .apply-agreement {
+    scrollbar-color: #c9bba6 transparent;
+  }
+}

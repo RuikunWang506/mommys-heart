@@ -425,7 +425,7 @@ fn ContactSummary(contact: Contact) -> impl IntoView {
     };
 
     view! {
-        <dl class="mt-4 grid gap-x-6 sm:grid-cols-2">
+        <dl class="mt-4 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
             {row("Full name", format!("{} {}", contact.first_name, contact.last_name).trim().to_string())}
             {row("Preferred name", contact.preferred_name.clone())}
             {row("Credentials", contact.credentials.clone())}
@@ -451,8 +451,8 @@ fn ContactSummary(contact: Contact) -> impl IntoView {
             {row("Email", contact.email.clone())}
             {(!contact.personal_email.is_empty())
                 .then(|| row("Personal email", contact.personal_email.clone()))}
-            {row("Phone", contact.phone.clone())}
-            {row("Mobile", contact.mobile.clone())}
+            {row("Work or main phone", contact.phone.clone())}
+            {row("Mobile phone", contact.mobile.clone())}
             {row("Secondary email", contact.secondary_email.clone())}
             {row("Address", contact.address.clone())}
             {row("Source", contact.source.clone())}

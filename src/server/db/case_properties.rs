@@ -89,18 +89,26 @@ fn for_new_case() -> Vec<CaseProperty> {
         .collect()
 }
 
-/// Insert the standing new-case paperwork from
-/// [`VOLUNTEER_ONLY_FIELDS`](crate::helpers::new_case_fields::VOLUNTEER_ONLY_FIELDS)
-/// first, then `extra`, numbered as one list per visibility, inside the caller's
-/// transaction so the whole starting set lands with the case or not at all. The
-/// standing paperwork comes first so it sits above whatever the creator typed in.
+/// Insert the standing fields, filling any blank one an `extra` property shares a key, section and visibility with.
 pub async fn add_for_new_case(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     case_id: &str,
     extra: impl IntoIterator<Item = CaseProperty>,
 ) -> Result<(), sqlx::Error> {
     let mut starting = for_new_case();
-    starting.extend(extra);
+    // Each extra fills at most one blank standing property; a repeated key is appended.
+    for property in extra {
+        let standing = starting.iter_mut().find(|standing| {
+            standing.key == property.key
+                && standing.section == property.section
+                && standing.visibility == property.visibility
+                && standing.value.is_empty()
+        });
+        match standing {
+            Some(standing) => standing.value = property.value,
+            None => starting.push(property),
+        }
+    }
     let mut ordering = Ordering::default();
     for property in &starting {
         insert(tx, case_id, &mut ordering, property).await?;

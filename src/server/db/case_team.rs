@@ -116,10 +116,21 @@ pub async fn apply(
     actor: &str,
 ) -> Result<Vec<String>, Error> {
     let mut tx = pool().begin().await?;
+    let newly_assigned = apply_in(&mut tx, case_id, changes, actor).await?;
+    tx.commit().await?;
+    Ok(newly_assigned)
+}
+
+pub async fn apply_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    case_id: &str,
+    changes: &[(String, Option<Vec<CaseCapability>>)],
+    actor: &str,
+) -> Result<Vec<String>, Error> {
     let case_exists: Option<i32> =
         sqlx::query_scalar("SELECT 1 FROM cases WHERE id = $1 FOR SHARE")
             .bind(case_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
     if case_exists.is_none() {
         return Err(Error::NotFound("Case not found.".to_string()));
@@ -131,7 +142,7 @@ pub async fn apply(
             "SELECT role, first_name, last_name FROM users WHERE id = $1 FOR UPDATE",
         )
         .bind(user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         let Some((role, first_name, last_name)) = row else {
             return Err(Error::NotFound(
@@ -158,13 +169,12 @@ pub async fn apply(
         )
         .bind(user_id)
         .bind(case_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
 
         match capabilities {
             Some(capabilities) => {
-                users::assign_capabilities_in(&mut tx, user_id, case_id, capabilities, actor)
-                    .await?;
+                users::assign_capabilities_in(tx, user_id, case_id, capabilities, actor).await?;
                 if was_assigned.is_none() && capabilities.contains(&CaseCapability::ViewCase) {
                     newly_assigned.push(user_id.clone());
                 }
@@ -173,10 +183,10 @@ pub async fn apply(
                 sqlx::query("DELETE FROM case_assignments WHERE user_id = $1 AND case_id = $2")
                     .bind(user_id)
                     .bind(case_id)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                 audit::record_in_transaction(
-                    &mut tx,
+                    tx,
                     audit::Entity::User,
                     user_id,
                     actor,
@@ -188,6 +198,5 @@ pub async fn apply(
             }
         }
     }
-    tx.commit().await?;
     Ok(newly_assigned)
 }

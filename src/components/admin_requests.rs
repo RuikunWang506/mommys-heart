@@ -4,6 +4,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 
+use crate::components::admin_cases::short_date;
+use crate::components::design::{BTN_SM, CARD_HEAD};
 use crate::server_fns::admin_requests::{
     decide_admin_request, list_active_admin_requests_by_kind, list_admin_request_history_by_kind,
     AdminRequest, AdminRequestKind, AdminRequestStatus,
@@ -29,6 +31,14 @@ fn active_heading(kind: AdminRequestKind) -> &'static str {
         AdminRequestKind::CaseCapabilities => "Active case-permission requests",
         AdminRequestKind::Role => "Active role requests",
         AdminRequestKind::InformationAccess => "Active information-access requests",
+    }
+}
+
+fn compact_heading(kind: AdminRequestKind) -> &'static str {
+    match kind {
+        AdminRequestKind::CaseCapabilities => "Case-permission requests",
+        AdminRequestKind::Role => "Role requests",
+        AdminRequestKind::InformationAccess => "Information-access requests",
     }
 }
 
@@ -90,6 +100,7 @@ pub fn AdminRequestCenter(
     kind: AdminRequestKind,
     is_site_admin: bool,
     reload: RwSignal<u32>,
+    #[prop(optional)] compact: bool,
 ) -> impl IntoView {
     let state = expect_context::<AppState>();
     let active = RwSignal::new(Vec::<AdminRequest>::new());
@@ -197,7 +208,7 @@ pub fn AdminRequestCenter(
             .into_iter()
             .map(|request| {
                 view! {
-                    <RequestCard request=request actionable=actionable reload=reload />
+                    <RequestCard request=request actionable=actionable reload=reload compact=compact />
                 }
             })
             .collect_view()
@@ -220,7 +231,12 @@ pub fn AdminRequestCenter(
             }
             .into_any()
         } else {
-            view! { <div class="space-y-3">{request_list(items, is_site_admin)}</div> }.into_any()
+            let list_class = if compact {
+                "divide-y divide-slate-800"
+            } else {
+                "space-y-3"
+            };
+            view! { <div class=list_class>{request_list(items, is_site_admin)}</div> }.into_any()
         }
     };
 
@@ -278,6 +294,31 @@ pub fn AdminRequestCenter(
         .into_any()
     };
 
+    if compact {
+        return view! {
+            <div class=CARD_HEAD>
+                <h2 class="font-serif text-[20px] font-semibold text-slate-200">{compact_heading(kind)}</h2>
+                <button
+                    type="button"
+                    on:click=move |_| history_open.update(|open| *open = !*open)
+                    aria-expanded=move || history_open.get().to_string()
+                    aria-controls=history_id.clone()
+                    class="text-[13.5px] font-semibold text-primary-300 underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                >
+                    {move || if history_open.get() { "Hide history" } else { "View history" }}
+                </button>
+            </div>
+            <div class="pt-1">{active_section}</div>
+            <Show when=move || history_open.get()>
+                <div id=history_id.clone() class="mt-4 border-t border-slate-800 pt-4">
+                    <h3 class="mb-3 font-sans text-[14.5px] font-bold text-slate-200">{history_title}</h3>
+                    {history_section}
+                </div>
+            </Show>
+        }
+        .into_any();
+    }
+
     view! {
         <div class="space-y-8">
             <section>
@@ -324,10 +365,16 @@ pub fn AdminRequestCenter(
             </section>
         </div>
     }
+    .into_any()
 }
 
 #[component]
-fn RequestCard(request: AdminRequest, actionable: bool, reload: RwSignal<u32>) -> impl IntoView {
+fn RequestCard(
+    request: AdminRequest,
+    actionable: bool,
+    reload: RwSignal<u32>,
+    compact: bool,
+) -> impl IntoView {
     let state = expect_context::<AppState>();
     let request_id = StoredValue::new(request.id.clone());
     let decision_note = RwSignal::new(String::new());
@@ -392,6 +439,47 @@ fn RequestCard(request: AdminRequest, actionable: bool, reload: RwSignal<u32>) -
         (None, None) => "View case".to_string(),
     };
     let show_requester_profile = requested_by_id != target_user_id;
+
+    if compact && actionable {
+        let when = short_date(&created_at).unwrap_or(created_at);
+        return view! {
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-3.5">
+                <div class="min-w-0 flex-[1_1_260px]">
+                    <p class="font-semibold text-slate-200">
+                        <A href=target_profile_href attr:class="hover:underline">{target_user_name}</A>
+                        " \u{b7} "
+                        {change_summary}
+                    </p>
+                    <p class="text-[13.5px] text-slate-500">
+                        "Requested by " {requested_by_name} " \u{b7} " {when}
+                        {case_href.map(|href| view! {
+                            " \u{b7} "
+                            <A href=href attr:class="font-semibold text-primary-300 hover:underline">{case_link_label}</A>
+                        })}
+                    </p>
+                    <Show when=move || error.get().is_some()>
+                        <p class="mt-1 text-[13.5px] font-semibold text-danger-700" role="alert">
+                            {move || error.get().unwrap_or_default()}
+                        </p>
+                    </Show>
+                </div>
+                <span class="flex gap-2">
+                    <button type="button" class=BTN_SM prop:disabled=move || deciding.get() on:click=move |_| decide(false)>
+                        "Deny"
+                    </button>
+                    <button
+                        type="button"
+                        class=format!("{BTN_SM} border-primary-600 bg-primary-600 text-white hover:bg-primary-700")
+                        prop:disabled=move || deciding.get()
+                        on:click=move |_| decide(true)
+                    >
+                        "Approve"
+                    </button>
+                </span>
+            </div>
+        }
+        .into_any();
+    }
     let link_class = "inline-flex items-center rounded text-xs font-medium text-primary-300 underline decoration-dotted underline-offset-2 hover:text-primary-200 hover:decoration-solid";
 
     view! {
@@ -488,4 +576,5 @@ fn RequestCard(request: AdminRequest, actionable: bool, reload: RwSignal<u32>) -
             </Show>
         </article>
     }
+    .into_any()
 }

@@ -463,7 +463,7 @@ fn OrganizationDetail(organization_id: String) -> impl IntoView {
                             fallback=move || {
                                 let o = detail.clone();
                                 view! {
-                                    <dl class="mt-4 grid gap-x-6 sm:grid-cols-2">
+                                    <dl class="mt-4 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                                         <OrgRow label="Website" value=o.website.clone() />
                                         <OrgRow label="Email" value=o.email.clone() />
                                         <OrgRow label="Phone" value=o.phone.clone() />

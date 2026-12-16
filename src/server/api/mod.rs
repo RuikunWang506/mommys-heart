@@ -10,6 +10,7 @@
 //! [`router`] merges them into one router.
 
 pub mod chat;
+pub mod client_agreement;
 pub mod contact_export;
 pub mod cors;
 pub mod docs;

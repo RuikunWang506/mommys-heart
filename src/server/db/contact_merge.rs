@@ -481,6 +481,9 @@ async fn move_links(
         "INSERT INTO contact_category_assignments (contact_id, category_id)
          SELECT $1, category_id FROM contact_category_assignments WHERE contact_id = $2
          ON CONFLICT DO NOTHING",
+        "INSERT INTO contact_intake_copies (contact_id, field, value_hash)
+         SELECT $1, field, value_hash FROM contact_intake_copies WHERE contact_id = $2
+         ON CONFLICT DO NOTHING",
     ] {
         sqlx::query(sql)
             .bind(to)

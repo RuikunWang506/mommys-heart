@@ -107,7 +107,7 @@ pub(super) fn section_card(anchor: &str, error: Signal<bool>, body: AnyView) -> 
     }
 }
 
-pub(super) fn clock(hhmm: &str) -> Option<String> {
+pub(crate) fn clock(hhmm: &str) -> Option<String> {
     let (h, min) = hhmm.get(..5)?.split_once(':')?;
     let h = h.parse::<u32>().ok()?;
     let suffix = if h >= 12 { "PM" } else { "AM" };
