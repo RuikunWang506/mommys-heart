@@ -20,7 +20,7 @@ use crate::components::legal_memos::LegalTab;
 use crate::components::loading::Loading;
 use crate::components::profile_link::ProfileLink;
 use crate::helpers::format::{access_label, encode_query, human_size};
-use crate::helpers::new_case_folders::STRATEGY_NOTES;
+use crate::helpers::new_case_folders::{CLIENT_COMMS_FOLDER, STRATEGY_NOTES};
 use crate::helpers::sections;
 use crate::helpers::visibility::Visibility;
 use crate::pages::case_notes::{CaseNotesPanel, CASE_PLAN_ANCHOR};
@@ -378,15 +378,20 @@ pub fn CaseWorkspace(
     let linked_case = StoredValue::new(selected.get_untracked());
     let linked_search = StoredValue::new(None::<String>);
     let open_folder = RwSignal::new(String::new());
+    // Kept here so the open tab survives CaseDetail remounting on reload.
+    let linked_tab = linked.read_untracked().get("tab");
     let tab = RwSignal::new(
-        linked
-            .read_untracked()
-            .get("tab")
-            .and_then(|slug| CaseTab::from_slug(&slug))
+        linked_tab
+            .as_deref()
+            .and_then(CaseTab::from_slug)
             .unwrap_or(CaseTab::Overview),
     );
     if let Some(folder) = tab.get_untracked().folder() {
         open_folder.set(folder.to_string());
+    }
+    // An old Client communications link opens Documents at that tab's folder.
+    if linked_tab.as_deref() == Some("client-communications") {
+        open_folder.set(CLIENT_COMMS_FOLDER.to_string());
     }
     scroll_to_anchor_when_ready(CASE_PLAN_ANCHOR, 0);
     let full_view = RwSignal::new(None::<String>);
@@ -2714,14 +2719,6 @@ pub fn CaseDetail(
             CaseTab::CareerBuilding => {
                 tab_note("Career building work isn't tracked here yet.").into_any()
             }
-            CaseTab::ClientCommunications => view! {
-                <p class="px-1 text-sm text-slate-400">
-                    "Messages with the client happen in "
-                    <A href="/inbox" attr:class="text-primary-300 hover:text-primary-200">"Case Chat"</A>
-                    ". Saved emails and texts are below."
-                </p>
-            }
-            .into_any(),
             _ => ().into_any(),
         }
         };

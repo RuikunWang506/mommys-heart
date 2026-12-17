@@ -10,6 +10,9 @@
 //! it, which is the same rule the database enforces: a file's folder is what
 //! decides who can see it.
 
+/// Folder the retired Client communications tab used to open.
+pub const CLIENT_COMMS_FOLDER: &str = "Client Emails and Text Messages";
+
 use crate::helpers::visibility::Visibility;
 
 /// One folder a new case starts with, and the folders inside it.
@@ -61,7 +64,7 @@ pub const NEW_CASE_FOLDERS: &[NewCaseFolder] = &[
         children: &[],
     },
     NewCaseFolder {
-        name: "Client Emails and Text Messages",
+        name: CLIENT_COMMS_FOLDER,
         visibility: Visibility::Shared,
         children: &[],
     },
