@@ -7,7 +7,9 @@ use crate::components::case_contacts::CaseContactsPanel;
 use crate::components::case_plan::CasePlanCard;
 use crate::components::case_questionnaires::intake_status;
 use crate::components::design::{icon, Icon};
-use crate::helpers::format::{access_label, badge_pill, initials};
+use crate::helpers::format::{
+    access_label, badge_pill, initials, is_long_answer, reflow_pasted_text,
+};
 use crate::helpers::visibility::Visibility;
 use crate::server_fns::case_contacts::{list_case_contacts, CaseContact, CaseContactRole};
 use crate::server_fns::case_notes::{
@@ -442,11 +444,22 @@ pub fn CaseOverview(
                     .into_iter()
                     .filter(|p| p.visibility == Visibility::Shared)
                     .filter(|p| !p.value.trim().is_empty())
-                    .map(|p| view! {
-                        <div class="flex justify-between gap-3">
-                            <dt class="text-slate-500">{p.key}</dt>
-                            <dd class="text-right">{p.value}</dd>
-                        </div>
+                    .map(|p| {
+                        // A long answer, such as pasted intake notes, reads as a
+                        // paragraph under its name instead of a narrow
+                        // right-aligned column beside it.
+                        let long = is_long_answer(&p.value);
+                        let value = reflow_pasted_text(&p.value);
+                        view! {
+                            <div class=if long { "flex flex-col gap-1" } else { "flex justify-between gap-3" }>
+                                <dt class="text-slate-500">{p.key}</dt>
+                                <dd class=if long {
+                                    "min-w-0 wrap-anywhere whitespace-pre-wrap"
+                                } else {
+                                    "text-right"
+                                }>{value}</dd>
+                            </div>
+                        }
                     })
                     .collect::<Vec<_>>()}
             </dl>
@@ -457,11 +470,19 @@ pub fn CaseOverview(
                     <dl class="mt-2 space-y-2 text-[14.5px]">
                         {legal
                             .into_iter()
-                            .map(|(label, value)| view! {
-                                <div class="flex justify-between gap-3">
-                                    <dt class="shrink-0 text-slate-500">{label}</dt>
-                                    <dd class="min-w-0 text-right break-words">{value}</dd>
-                                </div>
+                            .map(|(label, value)| {
+                                let long = is_long_answer(&value);
+                                let value = reflow_pasted_text(&value);
+                                view! {
+                                    <div class=if long { "flex flex-col gap-1" } else { "flex justify-between gap-3" }>
+                                        <dt class="shrink-0 text-slate-500">{label}</dt>
+                                        <dd class=if long {
+                                            "min-w-0 wrap-anywhere whitespace-pre-wrap"
+                                        } else {
+                                            "min-w-0 text-right break-words"
+                                        }>{value}</dd>
+                                    </div>
+                                }
                             })
                             .collect_view()}
                     </dl>

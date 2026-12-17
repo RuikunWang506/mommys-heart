@@ -138,3 +138,98 @@ pub fn readable_stamp(stamp: &str) -> String {
         format!("{}, {clock}", date_long(stamp))
     }
 }
+
+/// Whether a case answer is long enough to show under its name rather than
+/// beside it: several lines, or more than fits on one.
+pub fn is_long_answer(value: &str) -> bool {
+    let value = value.trim();
+    value.contains('\n') || value.chars().count() > 80
+}
+
+/// Rejoins the lines of a pasted answer that were only broken to fit the page
+/// it was copied from, such as an intake summary copied out of a PDF. A break
+/// is kept after a short line, before a blank line, and before a line that
+/// starts a new item ("Intake Date: …", "- …", "2. …"), so the answer's own
+/// structure stays.
+pub fn reflow_pasted_text(value: &str) -> String {
+    let lines: Vec<&str> = value.lines().map(str::trim_end).collect();
+    if lines.len() < 2 {
+        return value.to_string();
+    }
+    let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let mut out = String::with_capacity(value.len());
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            let prev = lines[i - 1];
+            let next = line.trim_start();
+            // A line that runs close to the longest one was wrapped to fit.
+            let wrapped = longest >= 40 && prev.chars().count() * 10 >= longest * 7;
+            if wrapped && !next.is_empty() && !starts_new_item(next) {
+                out.push(' ');
+                out.push_str(next);
+                continue;
+            }
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// A list item, or a line that opens with a short "Label:".
+fn starts_new_item(line: &str) -> bool {
+    if line.starts_with(['-', '*', '\u{2022}', '\u{2013}']) {
+        return true;
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 && matches!(line.chars().nth(digits), Some('.' | ')')) {
+        return true;
+    }
+    let Some((label, _)) = line.split_once(':') else {
+        return false;
+    };
+    label.chars().next().is_some_and(char::is_uppercase)
+        && label.chars().count() <= 40
+        && label
+            .chars()
+            .all(|c| c.is_alphabetic() || matches!(c, ' ' | '/' | '-' | '&' | '\'' | '\u{2019}'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejoins_lines_wrapped_to_fit_the_page() {
+        let pasted = "Client Intake Summary\n\
+Client ID: MH-1\n\
+Children: Sample Person (DOB: 01/02/2010 Age: 15) & Another Sample\n\
+Person (DOB: 03/04/2012 Age: 13)\n\
+History Summary: Client reports a long history since proceedings were initiated\n\
+in 2021; the details continue here and run on to the end of the line again\n\
+and finish here.\n\
+Intake Date: May 9, 2026";
+        assert_eq!(
+            reflow_pasted_text(pasted),
+            "Client Intake Summary\n\
+Client ID: MH-1\n\
+Children: Sample Person (DOB: 01/02/2010 Age: 15) & Another Sample Person (DOB: 03/04/2012 Age: 13)\n\
+History Summary: Client reports a long history since proceedings were initiated in 2021; the details continue here and run on to the end of the line again and finish here.\n\
+Intake Date: May 9, 2026"
+        );
+    }
+
+    #[test]
+    fn keeps_headings_lists_and_blank_lines() {
+        let typed = "Housing\nThe client is staying with a relative and is looking for stable housing soon.\n\n- Refer to an advocate\n- Follow up next week";
+        assert_eq!(reflow_pasted_text(typed), typed);
+        assert_eq!(reflow_pasted_text("One line"), "One line");
+    }
+
+    #[test]
+    fn long_answers() {
+        assert!(is_long_answer("a\nb"));
+        assert!(is_long_answer(&"x".repeat(81)));
+        assert!(!is_long_answer("Family Court"));
+    }
+}

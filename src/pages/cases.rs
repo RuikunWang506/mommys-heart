@@ -19,7 +19,9 @@ use crate::components::layout::Layout;
 use crate::components::legal_memos::LegalTab;
 use crate::components::loading::Loading;
 use crate::components::profile_link::ProfileLink;
-use crate::helpers::format::{access_label, encode_query, human_size};
+use crate::helpers::format::{
+    access_label, encode_query, human_size, is_long_answer, reflow_pasted_text,
+};
 use crate::helpers::new_case_folders::STRATEGY_NOTES;
 use crate::helpers::sections;
 use crate::helpers::visibility::Visibility;
@@ -1434,12 +1436,12 @@ pub fn CaseDetail(
                     props
                         .into_iter()
                         .map(|p| {
-                            let value = p.value.clone();
                             // A long answer (pasted notes, a summary) reads as a
                             // paragraph under its name, with its own line breaks
                             // kept. Beside the name it would squeeze the name into
                             // a one-letter column and right-align every line.
-                            let long = is_long_property_value(&value);
+                            let long = is_long_answer(&p.value);
+                            let value = reflow_pasted_text(&p.value);
                             // A long property name is free text, so it must be
                             // able to wrap mid-token; otherwise it sets the row's
                             // intrinsic width and stretches the whole page.
@@ -2825,11 +2827,4 @@ pub fn CaseDetail(
             </div>
         </div>
     }
-}
-
-/// Whether a case property's value is long enough to show under its name
-/// rather than beside it: several lines, or more than fits on one.
-fn is_long_property_value(value: &str) -> bool {
-    let value = value.trim();
-    value.contains('\n') || value.chars().count() > 80
 }
