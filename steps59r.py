@@ -8,10 +8,10 @@ def section(name, fn):
         try: shot(page, "fail_" + name, full=False)
         except Exception: pass
 CASE = sql("SELECT id FROM cases ORDER BY id LIMIT 1")
-n = int(sql(f"SELECT coalesce(max(ord),0) FROM case_properties WHERE case_id = '{CASE}'") or 0)
+base_ord = int(sql(f"SELECT coalesce(max(ord),0) FROM case_properties WHERE case_id = '{CASE}'") or 0)
 long_text = "Intake Summary\nClient Name: Sample Person. Intake Date: Jan 1. Type of contact: video call.\n\nHousing\nThe client reports she is staying with a relative and is looking for stable housing. " + ("She would like help with applications and childcare. " * 12) + "\n\nNext steps\nRefer to a housing advocate."
-sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {n+101}, 'Intake', 'Additional notes', $q${long_text}$q$)")
-sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {n+102}, 'Intake', 'Court 2', 'Family Court')")
+sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {base_ord+101}, 'Intake', 'Additional notes', $q${long_text}$q$)")
+sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{CASE}', 'volunteer_only', {base_ord+102}, 'Intake', 'Court 2', 'Family Court')")
 for _ in range(3):
     login(page, "admin@mommysheart.org", "admin123")
     if "/login" not in page.url: break
