@@ -80,6 +80,32 @@ def setup():
     admin()
 section("setup", setup)
 
+def ctl(prefix):
+    return page.locator("label").filter(has_text=re.compile("^" + re.escape(prefix))).first.locator("xpath=..").locator("input, select, textarea").first
+def child_conditions():
+    c2 = "c-2"
+    sql(f"DELETE FROM case_properties WHERE case_id='{c2}' AND section=$s${GEN}$s$")
+    page.goto(BASE + f"/cases/{c2}/intake"); settle(page); page.wait_for_timeout(2500)
+    ctl("Number of dependent children").fill("2"); page.wait_for_timeout(800)
+    sel = ctl("Child 1 \u2014 Is the child included in any supervised")
+    sel.select_option("Yes"); page.wait_for_timeout(600)
+    for n in (1, 2):
+        box = ctl(f"Child {n} \u2014 If yes, what are the conditions")
+        log(f"child {n} conditions visible={box.is_visible()}")
+    ctl("Child 2 \u2014 Medical").select_option("Yes"); page.wait_for_timeout(500)
+    for n in (1, 2):
+        label = f"Child {n} \u2014 If yes, what are the needs"
+        shown = ctl(label).is_visible()
+        log(f"child {n} medical details visible={shown}")
+    sel.scroll_into_view_if_needed(); shot(page, "child_conditions", full=False)
+    log("school options: " + str(ctl("Child 1 \u2014 School / daycare").locator("option").all_inner_texts()))
+    log("pronouns present=" + str(page.locator("label").filter(has_text=re.compile("^Pronouns")).count()))
+    dv = ctl("Have you or are you currently experiencing")
+    log(f"dv first question present={dv.count()}")
+    before = ctl("Physical abuse").is_visible()
+    dv.select_option("Yes"); page.wait_for_timeout(500)
+    log(f"physical abuse visible before={before} after dv yes={ctl('Physical abuse').is_visible()}")
+
 if PART == "1":
     def renames():
         for path in ["/organizations", "/contacts/mail", "/properties/bulk"]:
@@ -137,19 +163,6 @@ if PART == "1":
         log("versions after restore: " + sql(f"SELECT id||' restored_from='||coalesce(restored_from::text,'-') FROM questionnaire_versions WHERE case_id='{CASE}' ORDER BY id"))
     section("questionnaire", questionnaire)
 
-    def child_conditions():
-        c2 = "c-2"
-        sql(f"DELETE FROM case_properties WHERE case_id='{c2}' AND section=$s${GEN}$s$")
-        page.goto(BASE + f"/cases/{c2}/intake"); settle(page); page.wait_for_timeout(2500)
-        page.get_by_label(re.compile("^Number of dependent children")).first.fill("2"); page.wait_for_timeout(800)
-        sel = page.get_by_label(re.compile("^Child 1 \u2014 Is the child included in any supervised"))
-        sel.select_option("Yes"); page.wait_for_timeout(600)
-        for n in (1, 2):
-            box = page.get_by_label(re.compile(f"^Child {n} \u2014 If yes, what are the conditions"))
-            log(f"child {n} conditions visible={box.is_visible()}")
-        sel.scroll_into_view_if_needed(); shot(page, "child_conditions", full=False)
-        log("school options: " + str(page.get_by_label(re.compile("^Child 1 \u2014 School / daycare")).locator("option").all_inner_texts()))
-        log("pronouns present=" + str(page.get_by_text("Pronouns", exact=True).count()))
     section("child_conditions", child_conditions)
 
     def volunteers():
@@ -173,6 +186,9 @@ if PART == "1":
         page.get_by_role("button", name="Needs a CRM login after all").first.click(); page.wait_for_timeout(2500)
         log("flag after undo: " + sql("SELECT login_not_needed FROM volunteer_applicants WHERE id='va-t1'"))
     section("volunteers", volunteers)
+
+if PART == "3":
+    section("child_conditions", child_conditions)
 
 if PART == "2":
     def backfill():
