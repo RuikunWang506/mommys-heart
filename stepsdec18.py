@@ -99,12 +99,34 @@ def child_conditions():
         log(f"child {n} medical details visible={shown}")
     sel.scroll_into_view_if_needed(); shot(page, "child_conditions", full=False)
     log("school options: " + str(ctl("Child 1 \u2014 School / daycare").locator("option").all_inner_texts()))
+    log("IEP options: " + str(ctl("Child 1 \u2014 IEP").locator("option").all_inner_texts()))
     log("pronouns present=" + str(page.locator("label").filter(has_text=re.compile("^Pronouns")).count()))
     dv = ctl("Have you or are you currently experiencing")
     log(f"dv first question present={dv.count()}")
     before = ctl("Physical abuse").is_visible()
     dv.select_option("Yes"); page.wait_for_timeout(500)
     log(f"physical abuse visible before={before} after dv yes={ctl('Physical abuse').is_visible()}")
+
+
+def court_and_migration():
+    answers["Family or matrimonial legal help needed"] = "Yes"
+    submit("family")
+    page.goto(BASE + f"/cases/{CASE}/intake"); settle(page); page.wait_for_timeout(2500)
+    nd = ctl("Next court date")
+    log(f"next court date type={nd.get_attribute('type')} required={nd.evaluate('e => e.required')}")
+    unsure = nd.locator("xpath=..").locator("input[type=checkbox]")
+    unsure.check(); page.wait_for_timeout(600)
+    log(f"after Unsure: date disabled={nd.is_disabled()} required={nd.evaluate('e => e.required')}")
+    nd.scroll_into_view_if_needed(); shot(page, "court_date_unsure", full=False)
+    unsure.uncheck(); page.wait_for_timeout(400)
+    nd.fill("2027-02-03"); page.wait_for_timeout(400)
+    log(f"after date: checkbox={unsure.is_checked()} value={nd.input_value()}")
+    c3 = "c-3"
+    sql(f"DELETE FROM case_properties WHERE case_id='{c3}' AND section=$s${GEN}$s$")
+    mx = int(sql(f"SELECT coalesce(max(ord),0) FROM case_properties WHERE case_id='{c3}' AND visibility='volunteer_only'") or 0)
+    sql(f"INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('{c3}','volunteer_only',{mx+1},$s${GEN}$s$,'Child 1 medical or developmental needs','Asthma inhaler'), ('{c3}','volunteer_only',{mx+2},$s${GEN}$s$,'Child 2 medical or developmental needs','')")
+    sql(open("/workspaces/mommys-heart/migrations/0066_child_medical_needs_answer.sql").read())
+    log("after migration: " + sql(f"SELECT key||'='||value FROM case_properties WHERE case_id='{c3}' AND key LIKE 'Child %' ORDER BY ord"))
 
 if PART == "1":
     def renames():
@@ -189,6 +211,7 @@ if PART == "1":
 
 if PART == "3":
     section("child_conditions", child_conditions)
+    section("court_and_migration", court_and_migration)
 
 if PART == "2":
     def backfill():
