@@ -81,6 +81,9 @@ async fn main() {
     mommys_heart_app::server::case_note_records::start_filing_backfill();
     mommys_heart_app::server::case_records::start_filing_backfill();
 
+    // Give volunteers approved before approval created contacts their contact.
+    mommys_heart_app::server::db::volunteer_applicants::start_contact_backfill();
+
     // Kick off document ingestion in the background so the server starts
     // serving immediately; the RAG store fills in once embeddings complete.
     rag::start_background_ingest();

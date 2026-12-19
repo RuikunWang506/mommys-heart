@@ -37,6 +37,12 @@ pub struct VolunteerApplicant {
     pub setup_expires_at: String,
     #[serde(default)]
     pub setup_expired: bool,
+    /// The volunteer contact made at approval, empty until then.
+    #[serde(default)]
+    pub contact_id: String,
+    /// Approved, but marked as not needing a CRM login.
+    #[serde(default)]
+    pub login_not_needed: bool,
     /// What they told us about themselves. Carries `has_ssn`, never the number.
     #[serde(default)]
     pub details: VolunteerDetailsView,
@@ -347,6 +353,28 @@ pub async fn withdraw_volunteer_applicant(applicant_id: String) -> Result<(), Se
     volunteer_applicants::withdraw(applicant_id.trim(), &actor.id, &actor.full_name())
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+/// Mark an approved volunteer as not needing a CRM login, or undo it. Site
+/// admins only. They stay a volunteer contact and are not emailed.
+#[server(prefix = "/api")]
+pub async fn set_volunteer_login_not_needed(
+    applicant_id: String,
+    not_needed: bool,
+) -> Result<(), ServerFnError> {
+    use crate::server::db::volunteer_applicants;
+    use crate::server::permissions::{require_site_admin, require_user};
+
+    let actor = require_user().await?;
+    require_site_admin(&actor)?;
+    volunteer_applicants::set_login_not_needed(
+        applicant_id.trim(),
+        not_needed,
+        &actor.id,
+        &actor.full_name(),
+    )
+    .await
+    .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
 #[cfg(feature = "ssr")]
