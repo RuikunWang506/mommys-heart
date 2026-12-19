@@ -648,11 +648,12 @@ fn submission_dates(
             first.actor
         );
         if !later.is_empty() {
-            let dates = later
+            let mut dates = later
                 .iter()
                 .map(|entry| date_long(&entry.date))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect::<Vec<_>>();
+            dates.dedup();
+            let dates = dates.join(", ");
             text.push_str(&format!(" \u{b7} Changed {dates}"));
         }
         Some(view! { <p class="mt-1 text-xs text-slate-500">{text}</p> })

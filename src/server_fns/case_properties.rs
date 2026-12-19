@@ -234,7 +234,8 @@ pub async fn restore_questionnaire_version(
     version_id: i64,
 ) -> Result<(), ServerFnError> {
     use crate::helpers::case_questionnaires::{
-        questionnaire, required_followups, COMPLETED_KEY, COMPLETED_VALUE, GENERAL_QUESTIONNAIRE,
+        answer_properties, questionnaire, required_followups, validate_answers,
+        GENERAL_QUESTIONNAIRE,
     };
     use crate::server::db::case_properties;
     use crate::server::permissions::{require_cap, require_user, require_visibility};
@@ -245,7 +246,7 @@ pub async fn restore_questionnaire_version(
     require_visibility(&user, Visibility::VolunteerOnly)?;
     let questionnaire = questionnaire(&questionnaire_slug)
         .ok_or_else(|| ServerFnError::new("Questionnaire not found."))?;
-    let (section, version) = case_properties::questionnaire_version(&case_id, version_id)
+    let (_, version) = case_properties::questionnaire_version(&case_id, version_id)
         .await
         .map_err(ServerFnError::new)?
         .filter(|(section, _)| section == questionnaire.section)
@@ -265,23 +266,14 @@ pub async fn restore_questionnaire_version(
         }
     }
 
-    let mut properties = version
+    let answers = version
         .answers
         .iter()
-        .map(|(key, value)| CaseProperty {
-            key: key.clone(),
-            value: value.clone(),
-            section: section.clone(),
-            visibility: Visibility::VolunteerOnly,
-        })
-        .collect::<Vec<_>>();
-    properties.push(CaseProperty {
-        key: COMPLETED_KEY.to_string(),
-        value: COMPLETED_VALUE.to_string(),
-        section: section.clone(),
-        visibility: Visibility::VolunteerOnly,
-    });
-    case_properties::replace_section(
+        .cloned()
+        .collect::<BTreeMap<_, _>>();
+    validate_answers(questionnaire, &answers).map_err(ServerFnError::new)?;
+    let properties = answer_properties(questionnaire, &answers);
+    let changed = case_properties::replace_section(
         &case_id,
         Visibility::VolunteerOnly,
         questionnaire.section,
@@ -294,10 +286,12 @@ pub async fn restore_questionnaire_version(
     )
     .await
     .map_err(ServerFnError::new)?;
+    if !changed {
+        return Ok(());
+    }
 
     if questionnaire.slug == GENERAL_QUESTIONNAIRE.slug {
         use crate::server::db::case_contacts::{sync_client_from_intake, IntakeContact};
-        let answers = version.answers.into_iter().collect::<BTreeMap<_, _>>();
         let intake = IntakeContact::from_answers(&answers);
         if let Err(error) =
             sync_client_from_intake(&case_id, &intake, &user.id, &user.full_name()).await

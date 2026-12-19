@@ -42,9 +42,6 @@ pub async fn get_case_properties(
         .collect())
 }
 
-/// Tracks the next display position within each visibility. `ord` is part of the
-/// primary key together with `visibility`, so each list counts from zero
-/// independently and rewriting one never renumbers the other.
 /// The audit event a questionnaire submission records.
 pub const QUESTIONNAIRE_SUBMITTED: &str = "questionnaire completed";
 
@@ -214,6 +211,9 @@ pub async fn questionnaire_version(
 }
 
 #[derive(Default)]
+/// Tracks the next display position within each visibility. `ord` is part of the
+/// primary key together with `visibility`, so each list counts from zero
+/// independently and rewriting one never renumbers the other.
 struct Ordering(HashMap<Visibility, i32>);
 
 /// Insert one property, taking the next position in its visibility's list.
