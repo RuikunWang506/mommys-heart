@@ -1,13 +1,13 @@
 === setup
 SQL> SELECT version || ' ' || description FROM _sqlx_migrations ORDER BY version DESC LIMIT 4
+66 child medical needs answer
 65 questionnaire versions
 64 additional notes field
 63 volunteer applicant contacts
-61 contact mail images
-migrations: 65 questionnaire versions
+migrations: 66 child medical needs answer
+65 questionnaire versions
 64 additional notes field
 63 volunteer applicant contacts
-61 contact mail images
 logged in as admin@mommysheart.org -> http://127.0.0.1:3000/cases
 === child_conditions
 SQL> DELETE FROM case_properties WHERE case_id='c-2' AND section=$s$Questionnaire: General intake$s$
@@ -17,8 +17,32 @@ child 2 conditions visible=False
 child 1 medical details visible=False
 child 2 medical details visible=True
 shot /tmp/uo/shots/01_child_conditions.png
-school options: ['Select an answer', 'Daycare', 'Pre-K', 'Elementary', 'Middle school', 'High school', 'College', 'Not in school']
+school options: ['Select an answer', 'Daycare', 'Pre-K', 'Elementary', 'College']
+IEP options: ['Select an answer', 'Yes', 'No']
 pronouns present=0
 dv first question present=1
 physical abuse visible before=False after dv yes=True
+=== court_and_migration
+endpoint: http://127.0.0.1:3000/api/save_case_questionnaire17284983528576885652
+[family] submitted after 63 fixes
+next court date type=date required=True
+after Unsure: date disabled=True required=False
+shot /tmp/uo/shots/02_court_date_unsure.png
+after date: checkbox=False value=2027-02-03
+SQL> DELETE FROM case_properties WHERE case_id='c-3' AND section=$s$Questionnaire: General intake$s$
+DELETE 0
+SQL> SELECT coalesce(max(ord),0) FROM case_properties WHERE case_id='c-3' AND visibility='volunteer_only'
+5
+SQL> INSERT INTO case_properties (case_id, visibility, ord, section, key, value) VALUES ('c-3','volunteer_only',6,$s$Question
+INSERT 0 2
+SQL> -- A child's medical needs was free text; it is now Yes / No, with the text as the
+-- "If yes" follow-up. Children whose
+INSERT 0 1
+SQL> SELECT key||'='||value FROM case_properties WHERE case_id='c-3' AND key LIKE 'Child %' ORDER BY ord
+Child 1 medical or developmental needs=Asthma inhaler
+Child 2 medical or developmental needs=
+Child 1 has medical or developmental needs=Yes
+after migration: Child 1 medical or developmental needs=Asthma inhaler
+Child 2 medical or developmental needs=
+Child 1 has medical or developmental needs=Yes
 page errors: []

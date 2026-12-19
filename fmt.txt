@@ -8,7 +8,7 @@ Diff in /workspaces/mommys-heart/src/components/admin_user_card.rs:532:
 (B[m         let rows = items
              .into_iter()
              .enumerate()
-Diff in /workspaces/mommys-heart/src/components/case_overview.rs:17:
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:18:
  use crate::server_fns::case_properties::CaseProperty;
  use crate::server_fns::case_team::load_case_team;
  use crate::server_fns::cases::list_case_team;
@@ -18,7 +18,7 @@ Diff in /workspaces/mommys-heart/src/components/case_overview.rs:17:
 (B[m use crate::state::AppState;
  
  const CARD: &str =
-Diff in /workspaces/mommys-heart/src/components/case_overview.rs:266:
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:267:
          }
          .into_any()
      };
@@ -41,7 +41,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:322:
 (B[m             return;
          };
          let slug = self.slug.to_string();
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:875:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:861:
  /// than rebuilt from a reactive closure. Rebuilding on each answer change would
  /// recreate the DOM nodes mid-typing, so the field being edited would lose focus
  /// and drop characters.
@@ -53,7 +53,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:875:
 (B[m     let questions = block
          .questions
          .iter()
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:885:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:871:
          .map(|question| {
              let question = *question;
 [31m-            let control =
@@ -67,7 +67,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:885:
 (B[m             let hidden = move || {
                  if answers.with(|values| question.show_when.holds(values)) {
                      ""
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:973:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:959:
      organizations: bool,
  ) -> impl IntoView {
      let key = StoredValue::new(storage_key);
@@ -77,7 +77,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:973:
 (B[m     let set_answer = move |value: String| {
          answers.update(|values| {
              values.insert(key.get_value(), value);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1003:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:989:
                      .await
                      .map(|list| list.into_iter().map(|o| (o.id, o.name)).collect::<Vec<_>>())
              } else {
@@ -92,7 +92,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1003:
 (B[m             };
              match found {
                  Ok(list) => {
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1143:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1129:
      answers: RwSignal<BTreeMap<String, String>>,
  ) -> impl IntoView {
      let key = StoredValue::new(storage_key);
@@ -102,7 +102,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1143:
 (B[m     let set_answer = move |value: String| {
          answers.update(|values| {
              values.insert(key.get_value(), value);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1208:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1194:
      answers: RwSignal<BTreeMap<String, String>>,
  ) -> AnyView {
      let key = StoredValue::new(storage_key.clone());
@@ -178,7 +178,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:109:
 (B[m         ]),
      ),
      Q::new(
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:569:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:561:
              "Other",
          ]),
      ),
@@ -192,7 +192,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:569:
 (B[m         "Number of income sources to detail",
          "How many income sources need amounts recorded?",
          Number,
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:704:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:696:
      Q::new(
          "Digital access level",
          "Digital access and skills",
@@ -206,7 +206,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:704:
 (B[m     ),
      Q::new(
          "Digital tasks needing help",
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:716:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:708:
          "Digital tasks needing help",
 [31m-        MultiSelect(&[
 (B[m[31m-            "Email",
@@ -219,7 +219,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:716:
 (B[m     )
      .optional(),
      Q::new(
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:845:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:837:
      Q::new(
          "Work, school, or housing interference",
          "Work / school / housing interference",
@@ -235,7 +235,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:845:
 (B[m     )
      .when(SAFETY_TRIGGER),
      Q::new(
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:106:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:110:
                      .map(str::trim)
                      .any(|part| values.iter().any(|value| part == *value))
              }
@@ -249,7 +249,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:106:
 (B[m             ShowWhen::Any(conditions) => conditions
                  .iter()
                  .any(|condition| condition.holds_in_entry(answers, entry)),
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:137:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:141:
  
  impl QuestionnaireQuestion {
      /// A required, always-shown question — the common case.
@@ -262,7 +262,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:137:
 (B[m         Self {
              key,
              label,
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:265:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:269:
      /// Every question in every block, ignoring conditions. Used where the shape
      /// of the form matters but the answers do not.
      pub fn all_questions(&self) -> impl Iterator<Item = &'static QuestionnaireQuestion> {
@@ -273,7 +273,25 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:265:
 (B[m     }
  
      /// The questions currently shown, given the answers so far.
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:628:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:579:
+             }
+             QuestionnaireInput::DateOrUnsure => {
+                 let is_date = answer.len() == 10
+[31m-                    && answer
+(B[m[31m-                        .chars()
+(B[m[31m-                        .enumerate()
+(B[m[31m-                        .all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
+(B[m[32m+                    && answer.chars().enumerate().all(|(i, c)| {
+(B[m[32m+                        if i == 4 || i == 7 {
+(B[m[32m+                            c == '-'
+(B[m[32m+                        } else {
+(B[m[32m+                            c.is_ascii_digit()
+(B[m[32m+                        }
+(B[m[32m+                    });
+(B[m                 if answer != UNSURE && !is_date {
+                     return Err(format!("\"{}\" needs a date, or Unsure.", question.label));
+                 }
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:642:
                  property(key, value)
              }),
      );
@@ -325,7 +343,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m         "Judge or referee",
          "Judge / referee / support magistrate",
          Text,
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:401:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:400:
          "Current child-support or maintenance order",
          Select(YES_NO_UNSURE),
      ),
@@ -348,7 +366,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m         "Ordered support frequency",
          "Current ordered support frequency",
          Select(&[
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:423:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:422:
          key: "Current support order",
          values: &["Yes"],
      }),
@@ -366,7 +384,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m ];
  
  const FAMILY_CHILD_SUPPORT: &[Q] = &[
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:473:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:472:
  
  const FAMILY_MATRIMONIAL: &[Q] = &[
      Q::new("Date of marriage", "Date of marriage", Date),
@@ -381,7 +399,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m         "Marital residence status",
          "Marital residence status",
          SelectOther(&[
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:618:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:617:
  
  const IMMIGRATION_QUESTIONS: &[Q] = &[
      Q::new("Country of citizenship", "Country of citizenship", Text),
@@ -396,7 +414,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m         "Manner or status at entry",
          "Manner / status at entry",
          SelectOther(&[
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1034:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1033:
      Q::new(
          "Desired schedule",
          "Desired schedule",
@@ -411,7 +429,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m     ),
      Q::new(
          "Desired modality",
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1086:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1085:
      Q::new(
          "Ready to apply",
          "Ready to apply",
@@ -426,7 +444,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:
 (B[m     ),
  ];
  
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1251:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1250:
              "Referred out",
          ]),
      ),
@@ -1193,10 +1211,10 @@ Diff in /workspaces/mommys-heart/src/pages/cases.rs:19:
  use crate::components::loading::Loading;
  use crate::components::profile_link::ProfileLink;
 [32m+use crate::components::service_agreement::ServiceAgreementSigned;
-(B[m use crate::helpers::format::{access_label, encode_query, human_size};
- use crate::helpers::new_case_fields::ADDITIONAL_NOTES;
- use crate::helpers::new_case_folders::STRATEGY_NOTES;
-Diff in /workspaces/mommys-heart/src/pages/cases.rs:265:
+(B[m use crate::helpers::format::{
+     access_label, encode_query, human_size, is_long_answer, reflow_pasted_text,
+ };
+Diff in /workspaces/mommys-heart/src/pages/cases.rs:266:
          if attempt > MAX_ATTEMPTS {
              return;
          }

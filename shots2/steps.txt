@@ -1,0 +1,21 @@
+=== setup
+SQL> SELECT version || ' ' || description FROM _sqlx_migrations ORDER BY version DESC LIMIT 4
+66 child medical needs answer
+65 questionnaire versions
+64 additional notes field
+63 volunteer applicant contacts
+migrations: 66 child medical needs answer
+65 questionnaire versions
+64 additional notes field
+63 volunteer applicant contacts
+logged in as admin@mommysheart.org -> http://127.0.0.1:3000/cases
+=== backfill
+SQL> SELECT coalesce(a.contact_id,'NONE')||' created='||a.contact_created FROM volunteer_applicants a WHERE a.id='va-t2'
+ct-9019 created=true
+bo contact after restart: ct-9019 created=true
+contacts search Backfill hits=1
+dialog: Withdraw this approval? Their setup link stops working, the contact made for them is archived, and they would need to apply again.
+SQL> SELECT a.status||' contact archived='||c.archived FROM volunteer_applicants a JOIN contacts c ON c.id=a.contact_id WHERE
+denied contact archived=true
+after withdraw: denied contact archived=true
+page errors: []
