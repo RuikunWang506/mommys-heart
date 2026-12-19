@@ -470,8 +470,6 @@ pub async fn ensure_volunteer_in(
     user_id: &str,
     actor: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    let volunteer = ContactType::Volunteer.slug();
-
     let existing = sqlx::query_as::<_, (String, Vec<String>, bool)>(
         "SELECT id, types, archived FROM contacts WHERE user_id = $1 FOR UPDATE",
     )
@@ -480,47 +478,7 @@ pub async fn ensure_volunteer_in(
     .await?;
 
     if let Some((id, types, archived)) = existing {
-        // A full type list is left alone rather than silently dropping one the
-        // foundation chose; the same limit the edit form enforces.
-        if !types.iter().any(|slug| slug == volunteer)
-            && types.len() < crate::server_fns::contacts::MAX_TYPES
-        {
-            let mut updated = types.clone();
-            updated.push(volunteer.to_string());
-            sqlx::query("UPDATE contacts SET types = $2, updated_at = now() WHERE id = $1")
-                .bind(&id)
-                .bind(&updated)
-                .execute(&mut **tx)
-                .await?;
-            audit::record_in_transaction(
-                tx,
-                audit::Entity::Contact,
-                &id,
-                actor,
-                "types",
-                &types.join(", "),
-                &updated.join(", "),
-            )
-            .await?;
-        }
-        // An approved volunteer is active by definition, so an archived record
-        // comes back rather than staying hidden from the directory.
-        if archived {
-            sqlx::query("UPDATE contacts SET archived = false, updated_at = now() WHERE id = $1")
-                .bind(&id)
-                .execute(&mut **tx)
-                .await?;
-            audit::record_in_transaction(
-                tx,
-                audit::Entity::Contact,
-                &id,
-                actor,
-                "contact",
-                "",
-                "restored",
-            )
-            .await?;
-        }
+        mark_volunteer_in(tx, &id, &types, archived, actor).await?;
         sync_volunteer_profile_in(tx, user_id, "", actor).await?;
         return Ok(Some(id));
     }
@@ -563,6 +521,60 @@ pub async fn ensure_volunteer_in(
     Ok(Some(id))
 }
 
+/// Give an existing contact the `volunteer` type and bring it back if it was
+/// archived. Writes nothing (and no audit row) when it already matches.
+pub async fn mark_volunteer_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: &str,
+    types: &[String],
+    archived: bool,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let volunteer = ContactType::Volunteer.slug();
+    // A full type list is left alone rather than silently dropping one the
+    // foundation chose; the same limit the edit form enforces.
+    if !types.iter().any(|slug| slug == volunteer)
+        && types.len() < crate::server_fns::contacts::MAX_TYPES
+    {
+        let mut updated = types.to_vec();
+        updated.push(volunteer.to_string());
+        sqlx::query("UPDATE contacts SET types = $2, updated_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(&updated)
+            .execute(&mut **tx)
+            .await?;
+        audit::record_in_transaction(
+            tx,
+            audit::Entity::Contact,
+            id,
+            actor,
+            "types",
+            &types.join(", "),
+            &updated.join(", "),
+        )
+        .await?;
+    }
+    // An approved volunteer is active by definition, so an archived record
+    // comes back rather than staying hidden from the directory.
+    if archived {
+        sqlx::query("UPDATE contacts SET archived = false, updated_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        audit::record_in_transaction(
+            tx,
+            audit::Entity::Contact,
+            id,
+            actor,
+            "contact",
+            "",
+            "restored",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// The contact property a volunteer's role is copied into.
 pub const VOLUNTEER_ROLE_KEY: &str = "Volunteer role";
 /// The contact property a volunteer's "Skills and area of focus" is copied into.
@@ -599,13 +611,44 @@ pub async fn sync_volunteer_profile_in(
     let Some((role, skills, specialties)) = profile else {
         return Ok(());
     };
-    let contact = sqlx::query_as::<_, (String, String)>(
-        "SELECT id, job_title FROM contacts WHERE user_id = $1 FOR UPDATE",
+    let contact_id = sqlx::query_scalar::<_, String>("SELECT id FROM contacts WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(contact_id) = contact_id else {
+        return Ok(());
+    };
+    apply_volunteer_profile_in(
+        tx,
+        &contact_id,
+        &role,
+        &skills,
+        &specialties,
+        previous_role,
+        actor,
     )
-    .bind(user_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some((contact_id, title)) = contact else {
+    .await
+}
+
+/// Copy a volunteer's role, skills and specialties onto one contact, by the
+/// rules [`sync_volunteer_profile_in`] describes. Used directly for a volunteer
+/// who was approved but has no account yet, whose details are still on their
+/// application.
+pub async fn apply_volunteer_profile_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    contact_id: &str,
+    role: &str,
+    skills: &str,
+    specialties: &[String],
+    previous_role: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let title =
+        sqlx::query_scalar::<_, String>("SELECT job_title FROM contacts WHERE id = $1 FOR UPDATE")
+            .bind(contact_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some(title) = title else {
         return Ok(());
     };
 
@@ -613,14 +656,14 @@ pub async fn sync_volunteer_profile_in(
     let title_is_ours = title.trim().is_empty() || title.trim() == previous_role.trim();
     if !role.is_empty() && title_is_ours && title != role {
         sqlx::query("UPDATE contacts SET job_title = $2, updated_at = now() WHERE id = $1")
-            .bind(&contact_id)
+            .bind(contact_id)
             .bind(role)
             .execute(&mut **tx)
             .await?;
         audit::record_in_transaction(
             tx,
             audit::Entity::Contact,
-            &contact_id,
+            contact_id,
             actor,
             "title",
             &title,
@@ -629,9 +672,9 @@ pub async fn sync_volunteer_profile_in(
         .await?;
     }
 
-    set_profile_property_in(tx, &contact_id, VOLUNTEER_ROLE_KEY, role, actor).await?;
-    set_profile_property_in(tx, &contact_id, VOLUNTEER_SKILLS_KEY, &skills, actor).await?;
-    set_specialty_categories_in(tx, &contact_id, &specialties, actor).await
+    set_profile_property_in(tx, contact_id, VOLUNTEER_ROLE_KEY, role, actor).await?;
+    set_profile_property_in(tx, contact_id, VOLUNTEER_SKILLS_KEY, skills, actor).await?;
+    set_specialty_categories_in(tx, contact_id, specialties, actor).await
 }
 
 /// File a volunteer's contact under the "Volunteer Specialties" subcategory for

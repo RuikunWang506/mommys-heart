@@ -101,7 +101,7 @@ const SELECT_COLUMNS: &str =
      (ssn <> '') AS has_ssn, phone, home_address, emergency_first_name, emergency_last_name,
      emergency_relationship, emergency_phone, legal_name, signature_name,
      signer_is_guardian, guardian_name, guardian_relationship, guardian_email, signed_at,
-     electronic_consent";
+     electronic_consent, COALESCE(contact_id, '') AS contact_id, login_not_needed";
 
 #[derive(sqlx::FromRow)]
 struct ApplicantRow {
@@ -137,6 +137,8 @@ struct ApplicantRow {
     guardian_email: String,
     signed_at: Option<chrono::DateTime<chrono::Utc>>,
     electronic_consent: bool,
+    contact_id: String,
+    login_not_needed: bool,
 }
 
 impl From<ApplicantRow> for VolunteerApplicant {
@@ -157,6 +159,8 @@ impl From<ApplicantRow> for VolunteerApplicant {
             setup_expired: row
                 .setup_expires_at
                 .is_some_and(|at| at <= chrono::Utc::now()),
+            contact_id: row.contact_id,
+            login_not_needed: row.login_not_needed,
             details: VolunteerDetailsView {
                 specialties: row.specialties,
                 skills_focus: row.skills_focus,
@@ -353,6 +357,12 @@ pub async fn decide(
     .execute(&mut *tx)
     .await?;
 
+    // An approved volunteer is a contact from now on, login or not.
+    if approve {
+        audit::set_actor_in_transaction(&mut tx, actor_id).await?;
+        ensure_contact_in(&mut tx, id, actor_name).await?;
+    }
+
     tx.commit().await?;
     Ok(())
 }
@@ -441,8 +451,199 @@ pub async fn withdraw(id: &str, actor_id: &str, actor_name: &str) -> Result<(), 
     )
     .await?;
 
+    // A contact this approval made goes too; one that existed before is left alone.
+    let created: Option<String> = sqlx::query_scalar(
+        "SELECT a.contact_id FROM volunteer_applicants a
+         JOIN contacts c ON c.id = a.contact_id
+         WHERE a.id = $1 AND a.contact_created AND c.user_id IS NULL AND NOT c.archived",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(contact_id) = created {
+        audit::set_actor_in_transaction(&mut tx, actor_id).await?;
+        sqlx::query("UPDATE contacts SET archived = true, updated_at = now() WHERE id = $1")
+            .bind(&contact_id)
+            .execute(&mut *tx)
+            .await?;
+        audit::record_in_transaction(
+            &mut tx,
+            audit::Entity::Contact,
+            &contact_id,
+            actor_name,
+            "contact",
+            "",
+            "archived",
+        )
+        .await?;
+    }
+
     tx.commit().await?;
     Ok(())
+}
+
+/// Mark an approved volunteer as not needing a CRM login, or undo it. It only
+/// moves them off the waiting list; they stay a volunteer contact.
+pub async fn set_login_not_needed(
+    id: &str,
+    not_needed: bool,
+    actor_id: &str,
+    actor_name: &str,
+) -> Result<(), Error> {
+    let mut tx = pool().begin().await?;
+    let updated = sqlx::query(
+        "UPDATE volunteer_applicants SET login_not_needed = $2
+         WHERE id = $1 AND status = 'approved' AND login_not_needed <> $2",
+    )
+    .bind(id)
+    .bind(not_needed)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::NotAwaitingSetup);
+    }
+    audit::record_in_transaction_by(
+        &mut tx,
+        audit::Entity::VolunteerApplicant,
+        id,
+        actor_id,
+        actor_name,
+        "CRM login",
+        if not_needed { "needed" } else { "not needed" },
+        if not_needed { "not needed" } else { "needed" },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Make sure an approved applicant has a volunteer contact, reusing an unlinked
+/// contact with the same email before creating one. Returns the contact id, or
+/// `None` when the row is not approved or has no last name.
+pub async fn ensure_contact_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: &str,
+    actor: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    type Row = (
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        Vec<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT a.first_name, a.last_name, a.email, a.assigned_email, a.phone, a.home_address,
+                a.volunteer_role, a.skills_focus, a.specialties, c.id
+         FROM volunteer_applicants a
+         LEFT JOIN contacts c ON c.id = a.contact_id
+         WHERE a.id = $1 AND a.status = 'approved'
+         FOR UPDATE OF a",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((
+        first_name,
+        last_name,
+        email,
+        assigned_email,
+        phone,
+        address,
+        role,
+        skills,
+        specialties,
+        existing,
+    )) = row
+    else {
+        return Ok(None);
+    };
+    if existing.is_some() {
+        return Ok(existing);
+    }
+    // Matches `contacts_named_check`; failing here would block the approval itself.
+    if last_name.trim().is_empty() {
+        tracing::warn!("no volunteer contact created for applicant {id}: no last name");
+        return Ok(None);
+    }
+
+    let matched: Option<(String, Vec<String>, bool)> = sqlx::query_as(
+        "SELECT id, types, archived FROM contacts
+         WHERE user_id IS NULL
+           AND (lower(email) = lower($1) OR ($2 <> '' AND lower(email) = lower($2)))
+         ORDER BY archived, created_at
+         LIMIT 1
+         FOR UPDATE",
+    )
+    .bind(&email)
+    .bind(&assigned_email)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (contact_id, created) = match matched {
+        Some((contact_id, types, archived)) => {
+            contacts::mark_volunteer_in(tx, &contact_id, &types, archived, actor).await?;
+            (contact_id, false)
+        }
+        None => {
+            let input = ContactInput {
+                first_name,
+                last_name,
+                email,
+                phone,
+                address,
+                types: vec![ContactType::Volunteer],
+                source: "Volunteer signup".to_string(),
+                ..Default::default()
+            };
+            (contacts::create_in(tx, &input, actor).await?, true)
+        }
+    };
+    contacts::apply_volunteer_profile_in(tx, &contact_id, &role, &skills, &specialties, "", actor)
+        .await?;
+    sqlx::query(
+        "UPDATE volunteer_applicants SET contact_id = $2, contact_created = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&contact_id)
+    .bind(created)
+    .execute(&mut **tx)
+    .await?;
+    Ok(Some(contact_id))
+}
+
+/// Give every approved applicant without a contact one, in the background. Covers
+/// volunteers approved before approval created contacts.
+pub fn start_contact_backfill() {
+    tokio::spawn(async move {
+        let ids: Vec<String> = match sqlx::query_scalar(
+            "SELECT id FROM volunteer_applicants WHERE status = 'approved' AND contact_id IS NULL",
+        )
+        .fetch_all(pool())
+        .await
+        {
+            Ok(ids) => ids,
+            Err(e) => {
+                tracing::warn!("could not look for volunteers missing a contact: {e}");
+                return;
+            }
+        };
+        for id in ids {
+            let outcome = async {
+                let mut tx = pool().begin().await?;
+                ensure_contact_in(&mut tx, &id, "Volunteer approval").await?;
+                tx.commit().await
+            }
+            .await;
+            if let Err(e) = outcome {
+                tracing::warn!("could not add a contact for volunteer applicant {id}: {e}");
+            }
+        }
+    });
 }
 
 /// What the setup page shows for a live token: who it is for and which address
@@ -513,6 +714,7 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
 
     // The admin's address wins when they issued one; otherwise they keep the
     // one they applied with.
+    let applied_email = original_email.clone();
     let sign_in_email = if assigned_email.is_empty() {
         original_email
     } else {
@@ -585,7 +787,52 @@ pub async fn complete(token: &str, password_hash: &str) -> Result<(String, Strin
         .execute(&mut *tx)
         .await?;
 
-    // A volunteer belongs in the contact directory, like every other approval.
+    // The contact made at approval becomes theirs; otherwise one is created, as before.
+    let approval_contact: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT c.id, c.email, c.secondary_email FROM volunteer_applicants a
+         JOIN contacts c ON c.id = a.contact_id
+         WHERE a.id = $1 AND c.user_id IS NULL
+         FOR UPDATE OF c",
+    )
+    .bind(&applicant_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((contact_id, email, secondary)) = approval_contact {
+        // An issued address replaces the one they applied with, which is kept as secondary.
+        let (email, secondary) = if (email.is_empty() || email.eq_ignore_ascii_case(&applied_email))
+            && !email.eq_ignore_ascii_case(&sign_in_email)
+        {
+            let secondary = if secondary.is_empty() {
+                email
+            } else {
+                secondary
+            };
+            (sign_in_email.clone(), secondary)
+        } else {
+            (email, secondary)
+        };
+        sqlx::query(
+            "UPDATE contacts SET user_id = $2, email = $3, secondary_email = $4,
+                 archived = false, updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(&contact_id)
+        .bind(&user_id)
+        .bind(&email)
+        .bind(&secondary)
+        .execute(&mut *tx)
+        .await?;
+        audit::record_in_transaction(
+            &mut tx,
+            audit::Entity::Contact,
+            &contact_id,
+            &full_name,
+            "account link",
+            "",
+            "linked",
+        )
+        .await?;
+    }
     contacts::create_linked_in(
         &mut tx,
         &ContactInput {

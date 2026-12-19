@@ -11,7 +11,7 @@ use crate::server_fns::err_text;
 use crate::server_fns::users::{list_volunteers_page, VolunteerListItem};
 use crate::server_fns::volunteer_applicants::{
     decide_volunteer_applicant, list_volunteer_applicants, renew_volunteer_setup_link,
-    withdraw_volunteer_applicant,
+    set_volunteer_login_not_needed, withdraw_volunteer_applicant,
 };
 use crate::server_fns::volunteers::{
     decide_volunteer_application, list_pending_volunteer_applications,
@@ -216,6 +216,8 @@ pub fn PendingApplications(
                             pending: true,
                             setup_expires_at: String::new(),
                             setup_expired: false,
+                            contact_id: String::new(),
+                            login_not_needed: false,
                         })
                         .collect();
                     merged.extend(applicants.into_iter().map(|applicant| QueueItem {
@@ -223,6 +225,8 @@ pub fn PendingApplications(
                         pending: applicant.is_pending(),
                         setup_expired: applicant.setup_expired,
                         setup_expires_at: applicant.setup_expires_at.clone(),
+                        contact_id: applicant.contact_id.clone(),
+                        login_not_needed: applicant.login_not_needed,
                         name: applicant.full_name(),
                         id: applicant.id,
                         email: applicant.email,
@@ -253,9 +257,17 @@ pub fn PendingApplications(
     });
 
     move || {
-        let pending = items.get();
+        // Volunteers marked as not needing a login sit in their own folded list.
+        let (hidden, pending): (Vec<QueueItem>, Vec<QueueItem>) = items
+            .get()
+            .into_iter()
+            .partition(|item| item.login_not_needed);
         let count = pending.len();
-        let should_render = show_empty || loading.get() || load_error.get().is_some() || count > 0;
+        let should_render = show_empty
+            || loading.get()
+            || load_error.get().is_some()
+            || count > 0
+            || !hidden.is_empty();
         if !should_render {
             return ().into_any();
         }
@@ -269,29 +281,45 @@ pub fn PendingApplications(
             .into_any()
         } else if loading.get() && count == 0 {
             view! { <p class="text-sm text-slate-500" aria-live="polite">"Loading…"</p> }.into_any()
-        } else if pending.is_empty() {
-            view! {
-                <p class="text-sm text-slate-500" aria-live="polite">
-                    "No volunteer applications are waiting for review."
-                </p>
-            }
-            .into_any()
         } else {
-            let cards = pending
-                .into_iter()
-                .map(|item| {
-                    view! {
-                        <ApplicationCard
-                            item=item
-                            reload=reload
-                            is_site_admin=is_site_admin
-                            shown_links=shown_links
-                        />
-                    }
-                    .into_any()
-                })
-                .collect_view();
-            view! { <div class="space-y-3">{cards}</div> }.into_any()
+            let card = move |item: QueueItem| {
+                view! {
+                    <ApplicationCard
+                        item=item
+                        reload=reload
+                        is_site_admin=is_site_admin
+                        shown_links=shown_links
+                    />
+                }
+                .into_any()
+            };
+            let list = if pending.is_empty() {
+                view! {
+                    <p class="text-sm text-slate-500" aria-live="polite">
+                        "No volunteer applications are waiting for review."
+                    </p>
+                }
+                .into_any()
+            } else {
+                let cards = pending.into_iter().map(card).collect_view();
+                view! { <div class="space-y-3">{cards}</div> }.into_any()
+            };
+            let hidden_count = hidden.len();
+            let hidden_list = (hidden_count > 0).then(|| {
+                let cards = hidden.into_iter().map(card).collect_view();
+                view! {
+                    <details class="mt-4">
+                        <summary class="cursor-pointer text-sm font-medium text-slate-300">
+                            {format!("No CRM login needed ({hidden_count})")}
+                        </summary>
+                        <p class="mt-2 text-xs text-slate-500">
+                            "Approved volunteers who won\u{2019}t use the CRM. They\u{2019}re still in Contacts and get contact mail."
+                        </p>
+                        <div class="mt-3 space-y-3">{cards}</div>
+                    </details>
+                }
+            });
+            view! { {list} {hidden_list} }.into_any()
         };
 
         view! {
@@ -344,6 +372,10 @@ struct QueueItem {
     pending: bool,
     setup_expires_at: String,
     setup_expired: bool,
+    /// The volunteer contact made at approval, empty before then.
+    contact_id: String,
+    /// Approved, but marked as not needing a CRM login.
+    login_not_needed: bool,
 }
 
 /// One pending application, with its approve/deny controls.
@@ -358,6 +390,9 @@ fn ApplicationCard(
     let target_id = StoredValue::new(item.id.clone());
     let source = item.source;
     let is_pending = item.pending;
+    let login_not_needed = item.login_not_needed;
+    let contact_page =
+        (!item.contact_id.is_empty()).then(|| format!("/contacts/{}", item.contact_id));
     let name = item.name.clone();
     let email = item.email.clone();
     let skills_focus = item.skills_focus.clone();
@@ -428,10 +463,26 @@ fn ApplicationCard(
         });
     };
 
+    let set_login = move |not_needed: bool| {
+        if deciding.get_untracked() {
+            return;
+        }
+        deciding.set(true);
+        error.set(None);
+        let target = target_id.get_value();
+        spawn_local(async move {
+            match set_volunteer_login_not_needed(target, not_needed).await {
+                Ok(()) => reload.update(|value| *value += 1),
+                Err(e) => error.set(Some(err_text(e))),
+            }
+            deciding.set(false);
+        });
+    };
+
     let withdraw = move |_| {
         if deciding.get_untracked()
             || !confirm(
-                "Withdraw this approval? Their setup link stops working and they would need to apply again.",
+                "Withdraw this approval? Their setup link stops working, the contact made for them is archived, and they would need to apply again.",
             )
         {
             return;
@@ -541,11 +592,30 @@ fn ApplicationCard(
                             "New volunteer signup \u{2014} no account yet"
                         </p>
                     </Show>
+                    {contact_page
+                        .clone()
+                        .map(|href| {
+                            view! {
+                                <a
+                                    href=href
+                                    class="mt-1 inline-flex text-xs font-medium text-primary-300 underline decoration-dotted underline-offset-2 hover:text-primary-200"
+                                >
+                                    "View contact"
+                                </a>
+                            }
+                        })}
                 </div>
                 {if is_pending {
                     view! {
                         <span class="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30">
                             "Pending review"
+                        </span>
+                    }
+                        .into_any()
+                } else if login_not_needed {
+                    view! {
+                        <span class="inline-flex items-center rounded-full bg-slate-500/15 px-2 py-0.5 text-xs font-medium text-slate-300 ring-1 ring-slate-500/30">
+                            "No CRM login needed"
                         </span>
                     }
                         .into_any()
@@ -610,7 +680,10 @@ fn ApplicationCard(
                 <p class="mt-3 text-xs text-slate-500">
                     {move || {
                         let expires = setup_expires_at.get();
-                        if setup_expired.get() {
+                        if login_not_needed {
+                            "Marked as not needing a CRM login. They\u{2019}re still a volunteer contact."
+                                .to_string()
+                        } else if setup_expired.get() {
                             format!(
                                 "Their setup link expired on {expires}. Send a new one, or get a link to pass on yourself.",
                             )
@@ -657,7 +730,20 @@ fn ApplicationCard(
                         </p>
                     </div>
                 </Show>
-                <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Show when=move || login_not_needed>
+                    <div class="mt-3">
+                        <button
+                            type="button"
+                            on:click=move |_| set_login(false)
+                            prop:disabled=move || deciding.get()
+                            class="rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                        >
+                            "Needs a CRM login after all"
+                        </button>
+                    </div>
+                </Show>
+                <Show when=move || !login_not_needed>
+                <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                     <button
                         type="button"
                         on:click=move |_| renew(true)
@@ -676,6 +762,15 @@ fn ApplicationCard(
                     </button>
                     <button
                         type="button"
+                        on:click=move |_| set_login(true)
+                        prop:disabled=move || deciding.get()
+                        title="Take them off this list. They stay a volunteer contact and aren't emailed."
+                        class="rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                    >
+                        "No CRM login needed"
+                    </button>
+                    <button
+                        type="button"
                         on:click=withdraw
                         prop:disabled=move || deciding.get()
                         class="rounded-lg border border-rose-500/40 px-3 py-1.5 text-sm font-medium text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
@@ -683,6 +778,7 @@ fn ApplicationCard(
                         "Withdraw approval"
                     </button>
                 </div>
+                </Show>
             </Show>
 
             <Show
