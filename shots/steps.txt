@@ -1,12 +1,21 @@
-STEP FAILED: Traceback (most recent call last):
-  File "/tmp/uc/runner.py", line 47, in <module>
-    exec(compile(code, steps_file, "exec"))
-         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/tmp/uc/stepsdec18.py", line 100
-    log(f"case info in aside={card.evaluate('e => !!e.closest(\"aside\")')} client block={card.get_by_text('Client', exact=True).count()}")
-                                                                                                                                          ^
-SyntaxError: f-string expression part cannot include a backslash
-
-shot /tmp/uo/shots/01_failure.png
-snap failure about:blank
+=== setup
+SQL> SELECT version || ' ' || description FROM _sqlx_migrations ORDER BY version DESC LIMIT 4
+65 questionnaire versions
+64 additional notes field
+63 volunteer applicant contacts
+61 contact mail images
+migrations: 65 questionnaire versions
+64 additional notes field
+63 volunteer applicant contacts
+61 contact mail images
+logged in as admin@mommysheart.org -> http://127.0.0.1:3000/cases
+=== backfill
+SQL> SELECT coalesce(a.contact_id,'NONE')||' created='||a.contact_created FROM volunteer_applicants a WHERE a.id='va-t2'
+ct-9019 created=true
+bo contact after restart: ct-9019 created=true
+contacts search Backfill hits=1
+dialog: Withdraw this approval? Their setup link stops working, the contact made for them is archived, and they would need to apply again.
+SQL> SELECT a.status||' contact archived='||c.archived FROM volunteer_applicants a JOIN contacts c ON c.id=a.contact_id WHERE
+denied contact archived=true
+after withdraw: denied contact archived=true
 page errors: []
