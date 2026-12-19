@@ -1395,12 +1395,21 @@ pub fn CaseDetail(
                                         prop:value=move || row.key.get()
                                         on:input=move |ev| row.key.set(event_target_value(&ev))
                                     />
-                                    <input
-                                        class=input_class
+                                    // A long note gets room to read and keeps its line breaks.
+                                    <textarea
+                                        class=format!("{input_class} resize-y")
                                         placeholder="Value"
+                                        rows=move || {
+                                            let value = row.value.get();
+                                            let notes = row.key.get().trim().eq_ignore_ascii_case(
+                                                crate::helpers::new_case_fields::ADDITIONAL_NOTES,
+                                            );
+                                            let long = value.contains('\n') || value.chars().count() > 80;
+                                            if long || notes { 6 } else { 1 }
+                                        }
                                         prop:value=move || row.value.get()
                                         on:input=move |ev| row.value.set(event_target_value(&ev))
-                                    />
+                                    ></textarea>
                                     <button
                                         on:click=move |_| {
                                             edit_props.update(|rows| {
