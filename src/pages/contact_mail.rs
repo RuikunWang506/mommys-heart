@@ -545,7 +545,7 @@ fn ContactMailWorkspace() -> impl IntoView {
                     </details>
                     <button type="button" on:click=apply_filters
                         class="mt-3 rounded-full bg-primary-500 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-600 disabled:opacity-50">
-                        "Apply filters"
+                        "Search"
                     </button>
 
                     <div class="mt-4">
