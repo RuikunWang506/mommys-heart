@@ -141,14 +141,14 @@ if PART == "1":
         c2 = "c-2"
         sql(f"DELETE FROM case_properties WHERE case_id='{c2}' AND section=$s${GEN}$s$")
         page.goto(BASE + f"/cases/{c2}/intake"); settle(page); page.wait_for_timeout(2500)
-        page.get_by_label("Number of dependent children").first.fill("2"); page.wait_for_timeout(800)
-        sel = page.get_by_label("Child 1 \u2014 Is the child included in any supervised visitation or safe exchanges?")
+        page.get_by_label(re.compile("^Number of dependent children")).first.fill("2"); page.wait_for_timeout(800)
+        sel = page.get_by_label(re.compile("^Child 1 \u2014 Is the child included in any supervised"))
         sel.select_option("Yes"); page.wait_for_timeout(600)
         for n in (1, 2):
-            box = page.get_by_label(re.compile(f"Child {n} \u2014 If yes, what are the conditions"))
+            box = page.get_by_label(re.compile(f"^Child {n} \u2014 If yes, what are the conditions"))
             log(f"child {n} conditions visible={box.is_visible()}")
         sel.scroll_into_view_if_needed(); shot(page, "child_conditions", full=False)
-        log("school options: " + str(page.get_by_label("Child 1 \u2014 School / daycare").locator("option").all_inner_texts()))
+        log("school options: " + str(page.get_by_label(re.compile("^Child 1 \u2014 School / daycare")).locator("option").all_inner_texts()))
         log("pronouns present=" + str(page.get_by_text("Pronouns", exact=True).count()))
     section("child_conditions", child_conditions)
 
