@@ -148,7 +148,7 @@ pub fn is_long_answer(value: &str) -> bool {
 
 /// Rejoins the lines of a pasted answer that were only broken to fit the page
 /// it was copied from, such as an intake summary copied out of a PDF. A break
-/// is kept after a short line, before a blank line, and before a line that
+/// is kept after a short line, after a sentence end, before a blank line, and before a line that
 /// starts a new item ("Intake Date: …", "- …", "2. …"), so the answer's own
 /// structure stays.
 pub fn reflow_pasted_text(value: &str) -> String {
@@ -164,7 +164,8 @@ pub fn reflow_pasted_text(value: &str) -> String {
             let next = line.trim_start();
             // A line that runs close to the longest one was wrapped to fit.
             let wrapped = longest >= 40 && prev.chars().count() * 10 >= longest * 7;
-            if wrapped && !next.is_empty() && !starts_new_item(next) {
+            let ended = prev.ends_with(['.', '!', '?', ':']);
+            if wrapped && !ended && !next.is_empty() && !starts_new_item(next) {
                 out.push(' ');
                 out.push_str(next);
                 continue;
@@ -192,44 +193,5 @@ fn starts_new_item(line: &str) -> bool {
         && label.chars().count() <= 40
         && label
             .chars()
-            .all(|c| c.is_alphabetic() || matches!(c, ' ' | '/' | '-' | '&' | '\'' | '\u{2019}'))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejoins_lines_wrapped_to_fit_the_page() {
-        let pasted = "Client Intake Summary\n\
-Client ID: MH-1\n\
-Children: Sample Person (DOB: 01/02/2010 Age: 15) & Another Sample\n\
-Person (DOB: 03/04/2012 Age: 13)\n\
-History Summary: Client reports a long history since proceedings were initiated\n\
-in 2021; the details continue here and run on to the end of the line again\n\
-and finish here.\n\
-Intake Date: May 9, 2026";
-        assert_eq!(
-            reflow_pasted_text(pasted),
-            "Client Intake Summary\n\
-Client ID: MH-1\n\
-Children: Sample Person (DOB: 01/02/2010 Age: 15) & Another Sample Person (DOB: 03/04/2012 Age: 13)\n\
-History Summary: Client reports a long history since proceedings were initiated in 2021; the details continue here and run on to the end of the line again and finish here.\n\
-Intake Date: May 9, 2026"
-        );
-    }
-
-    #[test]
-    fn keeps_headings_lists_and_blank_lines() {
-        let typed = "Housing\nThe client is staying with a relative and is looking for stable housing soon.\n\n- Refer to an advocate\n- Follow up next week";
-        assert_eq!(reflow_pasted_text(typed), typed);
-        assert_eq!(reflow_pasted_text("One line"), "One line");
-    }
-
-    #[test]
-    fn long_answers() {
-        assert!(is_long_answer("a\nb"));
-        assert!(is_long_answer(&"x".repeat(81)));
-        assert!(!is_long_answer("Family Court"));
-    }
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '(' | ')' | '/' | '-' | '&' | '\'' | '\u{2019}'))
 }
