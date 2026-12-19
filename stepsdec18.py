@@ -97,7 +97,9 @@ if PART == "1":
     def overview():
         page.goto(BASE + f"/cases?case={CASE}&tab=overview"); settle(page); page.wait_for_timeout(2500)
         card = page.locator("section[aria-labelledby=case-info-heading]")
-        log(f"case info in aside={card.evaluate('e => !!e.closest(\"aside\")')} client block={card.get_by_text('Client', exact=True).count()}")
+        in_aside = card.evaluate("e => !!e.closest('aside')")
+        client_block = card.get_by_text('Client', exact=True).count()
+        log(f"case info in aside={in_aside} client block={client_block}")
         log("prev sibling: " + card.evaluate("e => (e.previousElementSibling||{}).outerHTML?.slice(0,120) || ''"))
         card.scroll_into_view_if_needed(); shot(page, "overview_case_info", full=False)
     section("overview", overview)
