@@ -1,14 +1,49 @@
-[38;5;77m    Tailwind[0m finished [38;5;241mtailwindcss --input style/tailwind.css --output /workspaces/mommys-heart/target/tmp/tailwind.css[0m
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.19s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
 warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
 [38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --lib --target-dir=/workspaces/mommys-heart/target/front --target=wasm32-unknown-unknown --no-default-features --features=hydrate[0m
-[38;5;77m       Front[0m generating JS/WASM with wasm-bindgen
-[38;5;77m       Using[0m wasm-bindgen version 0.2.126 detected in project
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.67s
+[38;5;77m    Tailwind[0m finished [38;5;241mtailwindcss --input style/tailwind.css --output /workspaces/mommys-heart/target/tmp/tailwind.css[0m
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.35s
 warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
 [38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --bin=mommys-heart-app --no-default-features --features=ssr[0m
-[38;5;77m    Finished[0m generating JS/WASM for front in 13.485780088s
+[38;5;77m       Front[0m generating JS/WASM with wasm-bindgen
+[38;5;77m       Using[0m wasm-bindgen version 0.2.126 detected in project
+[38;5;77m    Finished[0m generating JS/WASM for front in 10.948149367s
 [38;5;77m     Serving[0m at http://127.0.0.1:3000 (with graceful shutdown)
-[38;5;77m    Received[0m 'SIGTERM' shutdown signal. Shutting down...
+2026-12-19T01:12:36.321085Z DEBUG sqlx::query: summary="DO $$ BEGIN IF …" db.statement="\n\nDO $$\n         BEGIN\n             IF to_regclass('_sqlx_migrations') IS NOT NULL THEN\n                 UPDATE _sqlx_migrations SET version = 59\n                 WHERE version = 58 AND description = 'intake client contact'\n                   AND NOT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = 59);\n             END IF;\n         END $$\n" rows_affected=0 rows_returned=0 elapsed=8.833574ms elapsed_secs=0.008833574
+2026-12-19T01:12:36.360728Z DEBUG sqlx::query: summary="SELECT current_database()" db.statement="" rows_affected=1 rows_returned=1 elapsed=727.337µs elapsed_secs=0.000727337
+2026-12-19T01:12:36.361348Z DEBUG sqlx::query: summary="SELECT pg_advisory_lock($1)" db.statement="" rows_affected=1 rows_returned=1 elapsed=514.249µs elapsed_secs=0.000514249
+2026-12-19T01:12:36.361718Z  INFO sqlx::postgres::notice: relation "_sqlx_migrations" already exists, skipping
+2026-12-19T01:12:36.361772Z DEBUG sqlx::query: summary="CREATE TABLE IF NOT …" db.statement="\n\n\nCREATE TABLE IF NOT EXISTS _sqlx_migrations (\n    version BIGINT PRIMARY KEY,\n    description TEXT NOT NULL,\n    installed_on TIMESTAMPTZ NOT NULL DEFAULT now(),\n    success BOOLEAN NOT NULL,\n    checksum BYTEA NOT NULL,\n    execution_time BIGINT NOT NULL\n);\n                \n" rows_affected=0 rows_returned=0 elapsed=366.153µs elapsed_secs=0.000366153
+2026-12-19T01:12:36.362892Z DEBUG sqlx::query: summary="SELECT version FROM _sqlx_migrations …" db.statement="\n\nSELECT version FROM _sqlx_migrations WHERE success = false ORDER BY version LIMIT 1\n" rows_affected=0 rows_returned=0 elapsed=1.063854ms elapsed_secs=0.001063854
+2026-12-19T01:12:36.363839Z DEBUG sqlx::query: summary="SELECT version, checksum FROM …" db.statement="\n\nSELECT version, checksum FROM _sqlx_migrations ORDER BY version\n" rows_affected=60 rows_returned=60 elapsed=883.768µs elapsed_secs=0.000883768
+2026-12-19T01:12:36.364397Z DEBUG sqlx::query: summary="SELECT current_database()" db.statement="" rows_affected=1 rows_returned=1 elapsed=210.773µs elapsed_secs=0.000210773
+2026-12-19T01:12:36.364898Z DEBUG sqlx::query: summary="SELECT pg_advisory_unlock($1)" db.statement="" rows_affected=1 rows_returned=1 elapsed=435.241µs elapsed_secs=0.000435241
+2026-12-19T01:12:36.366259Z DEBUG sqlx::query: summary="SELECT count(*) FROM users" db.statement="" rows_affected=1 rows_returned=1 elapsed=883.137µs elapsed_secs=0.000883137
+2026-12-19T01:12:36.366384Z DEBUG mommys_heart_app::server::db::seed: database already populated; skipping seed
+2026-12-19T01:12:36.366488Z  INFO mommys_heart_app::server::sharepoint: SharePoint not configured; case documents use the on-disk store (see .env.example)
+2026-12-19T01:12:36.366614Z  INFO mommys_heart_app::server::sharepoint: case documents ready (on-disk store at target/sharepoint/Cases)
+2026-12-19T01:12:36.366990Z  INFO mommys_heart_app::server::rag: RAG ingest: skipped (0 files, 0 chunks)
+2026-12-19T01:12:36.368955Z DEBUG sqlx::query: summary="DELETE FROM audit_log WHERE …" db.statement="\n\nDELETE FROM audit_log WHERE created_at < now() - make_interval(years => $1)\n" rows_affected=0 rows_returned=0 elapsed=1.692356ms elapsed_secs=0.001692356
+2026-12-19T01:12:36.369056Z  INFO mommys_heart_app::server::db::audit: audit retention: deleted 0 expired entries
+2026-12-19T01:12:36.369861Z DEBUG sqlx::query: summary="UPDATE contact_mail_recipients recipient SET …" db.statement="\n\nUPDATE contact_mail_recipients recipient\n         SET status = 'failed', finished_at = now(), error = $1\n         FROM contact_mail_tasks task\n         WHERE recipient.task_id = task.id\n           AND task.status IN ('queued', 'running', 'cancelling')\n           AND recipient.status IN ('pending', 'sending')\n" rows_affected=0 rows_returned=0 elapsed=1.977347ms elapsed_secs=0.001977347
+2026-12-19T01:12:36.371562Z DEBUG sqlx::query: summary="UPDATE contact_mail_tasks task SET …" db.statement="\n\nUPDATE contact_mail_tasks task\n         SET status = 'failed', completed_at = now(), next_send_at = NULL,\n             accepted_count = outcomes.accepted_count,\n             failed_count = outcomes.failed_count, error = $1\n         FROM (\n             SELECT task_id,\n                    count(*) FILTER (WHERE status = 'accepted')::integer AS accepted_count,\n                    count(*) FILTER (WHERE status = 'failed')::integer AS failed_count\n             FROM contact_mail_recipients GROUP BY task_id\n         ) outcomes\n         WHERE task.id = outcomes.task_id\n           AND task.status IN ('queued', 'running', 'cancelling')\n" rows_affected=0 rows_returned=0 elapsed=1.618692ms elapsed_secs=0.001618692
+2026-12-19T01:12:36.373763Z DEBUG sqlx::query: summary="COMMIT" db.statement="" rows_affected=0 rows_returned=0 elapsed=2.10168ms elapsed_secs=0.00210168
+2026-12-19T01:12:36.378241Z DEBUG sqlx::query: summary="DELETE FROM contact_mail_images WHERE …" db.statement="\n\nDELETE FROM contact_mail_images\n         WHERE task_id IS NULL AND created_at < now() - interval '1 day'\n" rows_affected=0 rows_returned=0 elapsed=3.927955ms elapsed_secs=0.003927955
+2026-12-19T01:12:36.379936Z DEBUG sqlx::query: summary="UPDATE crm_import_rows row SET …" db.statement="\n\nUPDATE crm_import_rows row\n         SET status = 'failed', error = $1\n         FROM crm_import_tasks task\n         WHERE row.task_id = task.id\n           AND task.status IN ('queued', 'running', 'cancelling')\n           AND row.status = 'pending'\n" rows_affected=0 rows_returned=0 elapsed=1.130809ms elapsed_secs=0.001130809
+2026-12-19T01:12:36.380786Z DEBUG sqlx::query: summary="UPDATE crm_import_tasks task SET …" db.statement="\n\nUPDATE crm_import_tasks task\n         SET status = 'failed', completed_at = now(),\n             created_count = outcomes.created_count,\n             updated_count = outcomes.updated_count,\n             skipped_count = outcomes.skipped_count,\n             failed_count = outcomes.failed_count,\n             error = $1\n         FROM (\n             SELECT task_id,\n                    count(*) FILTER (WHERE status = 'created')::integer AS created_count,\n                    count(*) FILTER (WHERE status = 'updated')::integer AS updated_count,\n                    count(*) FILTER (WHERE status = 'skipped')::integer AS skipped_count,\n                    count(*) FILTER (WHERE status = 'failed')::integer AS failed_count\n             FROM crm_import_rows GROUP BY task_id\n         ) outcomes\n         WHERE task.id = outcomes.task_id\n           AND task.status IN ('queued', 'running', 'cancelling')\n" rows_affected=0 rows_returned=0 elapsed=782.289µs elapsed_secs=0.000782289
+2026-12-19T01:12:36.382335Z DEBUG sqlx::query: summary="COMMIT" db.statement="" rows_affected=0 rows_returned=0 elapsed=1.491712ms elapsed_secs=0.001491712
+2026-12-19T01:12:36.387068Z DEBUG sqlx::query: summary="DELETE FROM crm_import_uploads WHERE …" db.statement="\n\nDELETE FROM crm_import_uploads WHERE created_at < now() - interval '24 hours'\n" rows_affected=0 rows_returned=0 elapsed=1.092207ms elapsed_secs=0.001092207
+2026-12-19T01:12:36.399520Z  INFO mommys_heart_app: listening on http://127.0.0.1:3000
+2026-12-19T01:12:36.425978Z DEBUG sqlx::query: summary="SELECT id FROM volunteer_applicants …" db.statement="\n\nSELECT id FROM volunteer_applicants WHERE status = 'approved' AND contact_id IS NULL\n" rows_affected=0 rows_returned=0 elapsed=2.217205ms elapsed_secs=0.002217205
+2026-12-19T01:12:36.436692Z DEBUG sqlx::query: summary="DELETE FROM email_failures WHERE …" db.statement="\n\nDELETE FROM email_failures WHERE created_at < now() - make_interval(years => $1)\n" rows_affected=0 rows_returned=0 elapsed=1.658082ms elapsed_secs=0.001658082
+2026-12-19T01:12:36.436883Z  INFO mommys_heart_app::server::db::email_failures: email-failure retention: deleted 0 expired entries
+2026-12-19T01:12:36.451708Z DEBUG sqlx::query: summary="DELETE FROM channel_notifications WHERE …" db.statement="\n\nDELETE FROM channel_notifications WHERE created_at < now() - make_interval(years => $1)\n" rows_affected=0 rows_returned=0 elapsed=1.437921ms elapsed_secs=0.001437921
+2026-12-19T01:12:36.451907Z  INFO mommys_heart_app::server::db::channel_notifications: notification retention: deleted 0 expired entries
+2026-12-19T01:12:36.595261Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_request: started processing request
+2026-12-19T01:12:36.597495Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_response: finished processing request latency=2 ms status=200
+2026-12-19T01:12:36.597743Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_eos: end of stream stream_duration=0 ms
+2026-12-19T01:12:36.607379Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_request: started processing request
+2026-12-19T01:12:36.609368Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_response: finished processing request latency=2 ms status=200
+2026-12-19T01:12:36.609567Z DEBUG request{method=GET uri=/login version=HTTP/1.1}: tower_http::trace::on_eos: end of stream stream_duration=0 ms

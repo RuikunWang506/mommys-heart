@@ -1,0 +1,12 @@
+STEP FAILED: Traceback (most recent call last):
+  File "/tmp/uc/runner.py", line 47, in <module>
+    exec(compile(code, steps_file, "exec"))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/uc/stepsdec18.py", line 100
+    log(f"case info in aside={card.evaluate('e => !!e.closest(\"aside\")')} client block={card.get_by_text('Client', exact=True).count()}")
+                                                                                                                                          ^
+SyntaxError: f-string expression part cannot include a backslash
+
+shot /tmp/uo/shots/01_failure.png
+snap failure about:blank
+page errors: []
