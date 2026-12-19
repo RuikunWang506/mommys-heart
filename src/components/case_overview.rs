@@ -427,11 +427,62 @@ pub fn CaseOverview(
     } else {
         format!("{client_first_name} can see these")
     };
+    // The client's contact details, with this case's intake safety notes beside them.
+    let client_details = move || {
+        let client = contacts.with(|all| {
+            all.iter()
+                .filter(|c| c.role == CaseContactRole::Client && !c.contact_archived)
+                .max_by_key(|c| c.is_primary)
+                .cloned()
+        })?;
+        let safety = properties.with(|all| {
+            let mut safety = crate::helpers::client_safety::ClientSafety::default();
+            for p in all
+                .iter()
+                .filter(|p| p.visibility == Visibility::VolunteerOnly)
+            {
+                safety.add_answer(&p.key, &p.value);
+            }
+            safety
+        });
+        let warnings = safety.warnings();
+        let safe_line = safety.safe_line();
+        let row = |label: &'static str, value: String| {
+            (!value.trim().is_empty()).then(|| {
+                view! {
+                    <div class="flex justify-between gap-3">
+                        <dt class="text-slate-500">{label}</dt>
+                        <dd class="min-w-0 text-right break-words">{value}</dd>
+                    </div>
+                }
+            })
+        };
+        Some(view! {
+            <div class="mt-3.5 rounded-[14px] border border-slate-800 px-4 py-3">
+                <p class="text-sm font-semibold text-slate-400">"Client"</p>
+                <A
+                    href=format!("/contacts/{}", client.contact_id)
+                    attr:class="mt-1 block font-bold hover:text-primary-300"
+                >
+                    {client.contact_name}
+                </A>
+                <dl class="mt-2 space-y-1 text-[14.5px]">
+                    {row("Phone", client.phone)}
+                    {row("Email", client.email)}
+                </dl>
+                {(!warnings.is_empty()).then(|| view! {
+                    <p class="mt-2 text-sm font-semibold text-rose-400">{warnings.join(" \u{b7} ")}</p>
+                })}
+                {safe_line.map(|line| view! { <p class="mt-1 text-sm text-slate-500">{line}</p> })}
+            </div>
+        })
+    };
     let case_info = view! {
         <section class=CARD aria-labelledby="case-info-heading">
             <div class=CARD_HEAD>
                 <h2 id="case-info-heading" class="text-[19px] font-semibold">"Case information"</h2>
             </div>
+            {client_details}
             <p class="mt-3.5 flex items-center gap-1.5 text-sm font-semibold text-slate-400">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                 {client_label}
@@ -567,6 +618,7 @@ pub fn CaseOverview(
             <div class="min-w-0 space-y-6">
                 {needs_you}
                 {show_plan.then(|| view! { <CasePlanCard case_id=case_sv.get_value() can_edit=can_edit_plan can_note=can_note_plan /> })}
+                {show_case_info.then_some(case_info)}
                 <Show when=move || managing_people.get()>
                     <CaseContactsPanel case_id=case_sv.get_value() can_edit=can_edit_people />
                 </Show>
@@ -582,7 +634,6 @@ pub fn CaseOverview(
             <aside class="space-y-6" aria-label="Case at a glance">
                 {people_summary}
                 {team_summary}
-                {show_case_info.then_some(case_info)}
                 {recent_activity}
             </aside>
         </div>
