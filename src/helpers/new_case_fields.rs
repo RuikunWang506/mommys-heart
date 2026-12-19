@@ -21,6 +21,8 @@
 use crate::helpers::sections;
 
 pub const REFERRAL_SOURCE: &str = "Referral source";
+/// Free-form intake notes; volunteer-only so the client never sees them.
+pub const ADDITIONAL_NOTES: &str = "Additional notes";
 
 /// One volunteer-only property a new case starts with.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +55,10 @@ pub const VOLUNTEER_ONLY_FIELDS: &[VolunteerOnlyField] = &[
     VolunteerOnlyField {
         section: sections::INTAKE,
         label: "Intake volunteer",
+    },
+    VolunteerOnlyField {
+        section: sections::INTAKE,
+        label: ADDITIONAL_NOTES,
     },
     // ── Outtake ──────────────────────────────────────────────────────────────
     VolunteerOnlyField {
