@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::helpers::new_case_fields;
 use crate::helpers::visibility::Visibility;
 use crate::server::db::{audit, pool};
-use crate::server_fns::case_properties::CaseProperty;
+use crate::server_fns::case_properties::{CaseProperty, QuestionnaireSubmission};
 
 /// The properties on a case that the caller may see, in display order.
 ///
@@ -45,6 +45,35 @@ pub async fn get_case_properties(
 /// Tracks the next display position within each visibility. `ord` is part of the
 /// primary key together with `visibility`, so each list counts from zero
 /// independently and rewriting one never renumbers the other.
+/// The audit event a questionnaire submission records.
+pub const QUESTIONNAIRE_SUBMITTED: &str = "questionnaire completed";
+
+/// Each questionnaire submission on a case that changed its answers, oldest
+/// first, read from the audit log.
+pub async fn questionnaire_submissions(
+    case_id: &str,
+) -> Result<Vec<QuestionnaireSubmission>, sqlx::Error> {
+    // Dated in Mommy's Heart's time zone, whatever the server's own zone is.
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT field, to_char(created_at AT TIME ZONE $3, 'YYYY-MM-DD'), actor FROM audit_log
+         WHERE entity_type = 'case' AND entity_id = $1 AND new_value = $2
+         ORDER BY seq",
+    )
+    .bind(case_id)
+    .bind(QUESTIONNAIRE_SUBMITTED)
+    .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+    .fetch_all(pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(section, date, actor)| QuestionnaireSubmission {
+            section,
+            date,
+            actor,
+        })
+        .collect())
+}
+
 #[derive(Default)]
 struct Ordering(HashMap<Visibility, i32>);
 

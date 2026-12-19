@@ -10,7 +10,8 @@ use crate::helpers::case_questionnaires::{
     required_followups, validate_answers, CaseQuestionnaire, QuestionnaireBlock,
     QuestionnaireInput, QuestionnaireQuestion, GENERAL_QUESTIONNAIRE,
 };
-use crate::server_fns::case_properties::{self, CaseProperty};
+use crate::helpers::format::date_long;
+use crate::server_fns::case_properties::{self, CaseProperty, QuestionnaireSubmission};
 use crate::server_fns::contacts::search_active_contacts;
 use crate::server_fns::err_text;
 use crate::server_fns::organizations::search_active_organizations;
@@ -24,6 +25,16 @@ pub fn CaseQuestionnaires(
     can_complete: bool,
     on_saved: Callback<()>,
 ) -> impl IntoView {
+    // When each questionnaire was submitted, for the dates on completed ones.
+    let submissions = RwSignal::new(Vec::<QuestionnaireSubmission>::new());
+    {
+        let case_id = case_id.clone();
+        spawn_local(async move {
+            if let Ok(found) = case_properties::list_questionnaire_submissions(case_id).await {
+                let _ = submissions.try_set(found);
+            }
+        });
+    }
     let general_complete = is_complete(&properties, &GENERAL_QUESTIONNAIRE);
     let followups = required_followups(&properties);
     let active_followups = followups
@@ -47,6 +58,7 @@ pub fn CaseQuestionnaires(
                 &properties,
                 can_complete,
                 on_saved,
+                submissions,
             )
         })
         .collect_view();
@@ -82,6 +94,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            submissions,
         )
     };
 
@@ -94,6 +107,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            submissions,
         ));
     }
     completed_views.extend(completed_followups.into_iter().map(|required| {
@@ -104,6 +118,7 @@ pub fn CaseQuestionnaires(
             &properties,
             can_complete,
             on_saved,
+            submissions,
         )
     }));
     // Answers whose trigger was later retracted. Shown read-only so the work
@@ -118,6 +133,7 @@ pub fn CaseQuestionnaires(
                 &properties,
                 false,
                 on_saved,
+                submissions,
             )
         },
     ));
@@ -323,10 +339,14 @@ fn questionnaire_card(
     properties: &[CaseProperty],
     can_complete: bool,
     on_saved: Callback<()>,
+    submissions: RwSignal<Vec<QuestionnaireSubmission>>,
 ) -> AnyView {
     let complete = is_complete(properties, questionnaire);
     let answers = RwSignal::new(answers_for(properties, questionnaire));
     let expanded = RwSignal::new(!complete);
+    // A completed questionnaire opens read-only; Edit switches it to the form.
+    let editing = RwSignal::new(!complete);
+    let saved_answers = StoredValue::new(answers.get_untracked());
     let pending = RwSignal::new(false);
     let error = RwSignal::new(String::new());
     let case_sv = StoredValue::new(case_id);
@@ -433,6 +453,7 @@ fn questionnaire_card(
                     let _ = draft.dirty.try_set(false);
                     let _ = pending.try_set(false);
                     let _ = expanded.try_set(false);
+                    let _ = editing.try_set(!complete);
                     on_saved.run(());
                 }
                 Err(server_error) => {
@@ -511,19 +532,42 @@ fn questionnaire_card(
                         </span>
                     </div>
                     <p class="mt-1 text-xs text-slate-400">{questionnaire.description}</p>
+                    {complete.then(|| submission_dates(questionnaire.section, submissions))}
                     {reason.map(|text| view! {
                         <p class="mt-2 text-xs font-medium text-amber-300">{text}</p>
                     })}
                 </div>
-                {if complete && can_complete {
+                {if complete {
+                    let close = move |_| {
+                        // Closing drops unsaved edits, so the next View shows what was saved.
+                        if editing.get_untracked() {
+                            answers.set(saved_answers.get_value());
+                            error.set(String::new());
+                            editing.set(false);
+                        }
+                        expanded.update(|open| *open = !*open);
+                    };
                     view! {
-                        <button
-                            type="button"
-                            on:click=move |_| expanded.update(|open| *open = !*open)
-                            class="shrink-0 rounded-full border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-                        >
-                            {move || if expanded.get() { "Close" } else { "Edit answers" }}
-                        </button>
+                        <div class="flex shrink-0 items-center gap-2">
+                            <Show when=move || {
+                                can_complete && expanded.get() && !editing.get()
+                            }>
+                                <button
+                                    type="button"
+                                    on:click=move |_| editing.set(true)
+                                    class="rounded-full border border-primary-500/50 px-2.5 py-1.5 text-xs font-medium text-primary-300 hover:bg-primary-500/10"
+                                >
+                                    "Edit"
+                                </button>
+                            </Show>
+                            <button
+                                type="button"
+                                on:click=close
+                                class="rounded-full border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                            >
+                                {move || if expanded.get() { "Close" } else { "View" }}
+                            </button>
+                        </div>
                     }
                         .into_any()
                 } else {
@@ -531,9 +575,17 @@ fn questionnaire_card(
                 }}
             </div>
 
+            {complete.then(|| {
+                view! {
+                    <Show when=move || expanded.get() && !editing.get()>
+                        {move || answers_view(questionnaire, &answers.get())}
+                    </Show>
+                }
+            })}
+
             <form
                 class=move || {
-                    if expanded.get() && can_complete {
+                    if expanded.get() && editing.get() && can_complete {
                         "mt-4 space-y-4 border-t border-slate-800 pt-4"
                     } else {
                         "hidden"
@@ -570,6 +622,66 @@ fn questionnaire_card(
                 </p>
             </Show>
         </article>
+    }
+    .into_any()
+}
+
+/// "First completed … · Changed …" for a completed questionnaire, once loaded.
+fn submission_dates(
+    section: &'static str,
+    submissions: RwSignal<Vec<QuestionnaireSubmission>>,
+) -> impl IntoView {
+    move || {
+        let history = submissions.with(|all| {
+            all.iter()
+                .filter(|entry| entry.section == section)
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        let (first, later) = history.split_first()?;
+        let mut text = format!(
+            "First completed {} by {}",
+            date_long(&first.date),
+            first.actor
+        );
+        if !later.is_empty() {
+            let dates = later
+                .iter()
+                .map(|entry| date_long(&entry.date))
+                .collect::<Vec<_>>()
+                .join(", ");
+            text.push_str(&format!(" \u{b7} Changed {dates}"));
+        }
+        Some(view! { <p class="mt-1 text-xs text-slate-500">{text}</p> })
+    }
+}
+
+/// The saved answers, read-only, in the order the form asks them.
+fn answers_view(
+    questionnaire: &'static CaseQuestionnaire,
+    answers: &BTreeMap<String, String>,
+) -> AnyView {
+    let rows = questionnaire
+        .visible_answer_labels(answers)
+        .into_iter()
+        .map(|(label, key)| {
+            let value = answers
+                .get(&key)
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "\u{2014}".to_string());
+            view! {
+                <div class="py-2 sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
+                    <dt class="text-xs font-medium text-slate-400">{label}</dt>
+                    <dd class="mt-0.5 min-w-0 whitespace-pre-wrap wrap-anywhere text-sm text-slate-100 sm:mt-0">
+                        {value}
+                    </dd>
+                </div>
+            }
+        })
+        .collect_view();
+    view! {
+        <dl class="mt-4 divide-y divide-slate-800 border-t border-slate-800">{rows}</dl>
     }
     .into_any()
 }

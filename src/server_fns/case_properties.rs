@@ -52,6 +52,33 @@ impl CaseProperty {
 /// side; replacing everything at once would let an edit made from the shared
 /// list — which a client can make, and which never even loads the volunteer-only
 /// properties — silently wipe the team's intake record.
+/// One questionnaire submission, for the dates shown on a completed questionnaire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestionnaireSubmission {
+    /// The questionnaire's property section.
+    pub section: String,
+    /// `YYYY-MM-DD`, for display.
+    pub date: String,
+    pub actor: String,
+}
+
+/// When each questionnaire on a case was submitted, oldest first.
+#[server(prefix = "/api")]
+pub async fn list_questionnaire_submissions(
+    case_id: String,
+) -> Result<Vec<QuestionnaireSubmission>, ServerFnError> {
+    use crate::server::db::case_properties;
+    use crate::server::permissions::{require_cap, require_user, require_visibility};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    require_visibility(&user, Visibility::VolunteerOnly)?;
+    case_properties::questionnaire_submissions(&case_id)
+        .await
+        .map_err(ServerFnError::new)
+}
+
 #[server(prefix = "/api")]
 pub async fn set_case_properties(
     case_id: String,
@@ -126,7 +153,7 @@ pub async fn save_case_questionnaire(
         answer_properties(questionnaire, &answers),
         &user.full_name(),
         case_properties::SectionWrite::Submit {
-            audit_event: "questionnaire completed",
+            audit_event: case_properties::QUESTIONNAIRE_SUBMITTED,
         },
     )
     .await
@@ -166,7 +193,7 @@ pub async fn save_questionnaire_draft(
     use crate::server_fns::capabilities::CaseCapability;
 
     const ALREADY_SUBMITTED: &str =
-        "This questionnaire is already submitted. Use Edit answers to change it.";
+        "This questionnaire is already submitted. Open it with View, then Edit, to change it.";
 
     let user = require_user().await?;
     require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
