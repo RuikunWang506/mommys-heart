@@ -10,7 +10,6 @@ use super::{
 
 const YES_NO: &[&str] = &["Yes", "No"];
 const YES_NO_UNSURE: &[&str] = &["Yes", "No", "Unsure"];
-const SAFETY_STATUS: &[&str] = &["Yes", "No", "Unsure", "Not ready", "Declined"];
 
 /// The screen's opening question, asked of everyone.
 const DV_SCREEN: &str = "Experiencing domestic violence or abuse";
@@ -773,7 +772,7 @@ const SECTION_9: &[Q] = &[
         "Fear of current / former partner, family, or household member",
         Select(YES_NO_UNSURE),
     ),
-    Q::new("Physical abuse", "Physical abuse", Select(SAFETY_STATUS)).when(SAFETY_TRIGGER),
+    Q::new("Physical abuse", "Physical abuse", Select(YES_NO_UNSURE)).when(SAFETY_TRIGGER),
     Q::new(
         "Strangulation or suffocation",
         "Strangulation / suffocation",

@@ -557,10 +557,13 @@ pub fn validate_answers(
             }
             QuestionnaireInput::DateOrUnsure => {
                 let is_date = answer.len() == 10
-                    && answer
-                        .chars()
-                        .enumerate()
-                        .all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
+                    && answer.chars().enumerate().all(|(i, c)| {
+                        if i == 4 || i == 7 {
+                            c == '-'
+                        } else {
+                            c.is_ascii_digit()
+                        }
+                    });
                 if answer != UNSURE && !is_date {
                     return Err(format!("\"{}\" needs a date, or Unsure.", question.label));
                 }
