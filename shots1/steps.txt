@@ -30,7 +30,7 @@ SQL> DELETE FROM case_properties WHERE case_id='c-1' AND section=$s$Questionnair
 DELETE 0
 endpoint: http://127.0.0.1:3000/api/save_case_questionnaire17284983528576885652
 [first] submitted after 64 fixes
-dates: ['First completed Dec 19, 2026 by Maria Nguyen']
+dates: ['First completed Dec 18, 2026 by Maria Nguyen']
 buttons: View=1 Edit answers=0
 after View: dl rows=88 form visible=False Edit=1
 shot /tmp/uo/shots/02_questionnaire_view.png
@@ -43,10 +43,10 @@ SQL> SELECT id||' by '||saved_by||' restored_from='||coalesce(restored_from::tex
 2 by Maria Nguyen restored_from=- pref=Sammie
 versions: 1 by Maria Nguyen restored_from=- pref=Sammy
 2 by Maria Nguyen restored_from=- pref=Sammie
-dates after change: ['First completed Dec 19, 2026 by Maria Nguyen · Changed Dec 19, 2026']
-history: ['2026-12-19 01:15 · Maria Nguyen (current)\nShow answers', '2026-12-19 01:15 · Maria Nguyen\nShow answers\nRestore', 'Resource navigationRequired because the client is outside New York State.']
+dates after change: ['First completed Dec 18, 2026 by Maria Nguyen · Changed Dec 18, 2026']
+history: ['Dec 18, 2026, 8:21 PM · Maria Nguyen (current)\nShow answers', 'Dec 18, 2026, 8:21 PM · Maria Nguyen\nShow answers\nRestore', 'Resource navigationRequired because the client is outside New York State.']
 shot /tmp/uo/shots/04_version_history.png
-dialog: Restore the answers saved 2026-12-19 01:15? The current answers stay in the history.
+dialog: Restore the answers saved Dec 18, 2026, 8:21 PM? The current answers stay in the history.
 SQL> SELECT value FROM case_properties WHERE case_id='c-1' AND section=$s$Questionnaire: General intake$s$ AND key='Preferred
 Sammy
 after restore: Sammy
@@ -60,9 +60,8 @@ versions after restore: 1 restored_from=-
 === child_conditions
 SQL> DELETE FROM case_properties WHERE case_id='c-2' AND section=$s$Questionnaire: General intake$s$
 DELETE 0
-SECTION FAILED child_conditions: in child_conditions
-    page.get_by_label("Number of dependent children").first.fill("2"); page.wait_for_timeout(800)
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+SECTION FAILED child_conditions: l(re.compile("^Number of dependent children")).first.fill("2"); page.wait_for_timeout(800)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/home/vscode/.local/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 11664, in fill
     self._sync(
   File "/home/vscode/.local/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
@@ -84,7 +83,7 @@ SECTION FAILED child_conditions: in child_conditions
            ^^^^^^^^^^^^
 playwright._impl._errors.TimeoutError: Locator.fill: Timeout 30000ms exceeded.
 Call log:
-  - waiting for get_by_label("Number of dependent children").first
+  - waiting for get_by_label(re.compile(r"^Number of dependent children")).first
 
 
 shot /tmp/uo/shots/05_fail_child_conditions.png
@@ -100,7 +99,7 @@ INSERT 0 1
 SQL> SELECT c.id||' types='||array_to_string(c.types,',')||' title='||c.job_title||' user='||coalesce(c.user_id,'-')||' creat
 ct-9012 types=volunteer title=Legal intern user=- created=true
 tess contact: ct-9012 types=volunteer title=Legal intern user=- created=true
-tess card: Tess Tester |  | tess.tester@example.org |  | Agreement accepted 2026-12-19 01:16 |  | New volunteer signup — no account yet |  | View contact | Approved — waiting on account setup |  | Skills and area of focus |  | Spanish interpreting |  | Waiting for them to choose a password and finish setting up their account. Their link expires on 2027-01-02. |  | Resend setup email | Get setup link | No CRM login needed | Withdraw approval
+tess card: Tess Tester |  | tess.tester@example.org |  | Agreement accepted 2026-12-19 01:22 |  | New volunteer signup — no account yet |  | View contact | Approved — waiting on account setup |  | Skills and area of focus |  | Spanish interpreting |  | Waiting for them to choose a password and finish setting up their account. Their link expires on 2027-01-02. |  | Resend setup email | Get setup link | No CRM login needed | Withdraw approval
 SQL> SELECT login_not_needed FROM volunteer_applicants WHERE id='va-t1'
 t
 flag: t

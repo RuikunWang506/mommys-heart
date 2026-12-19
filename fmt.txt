@@ -1,0 +1,3057 @@
+Diff in /workspaces/mommys-heart/src/components/admin_user_card.rs:532:
+             }
+             .into_any();
+         }
+[31m-        let at_limit =
+(B[m[31m-            items.len() as i64 >= crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT;
+(B[m[32m+        let at_limit = items.len() as i64 >= crate::server_fns::cases::ADMIN_CASE_SEARCH_LIMIT;
+(B[m         let rows = items
+             .into_iter()
+             .enumerate()
+Diff in /workspaces/mommys-heart/src/components/admin_volunteers.rs:258:
+ 
+     move || {
+         // Volunteers marked as not needing a login sit in their own folded list.
+[31m-        let (hidden, pending): (Vec<QueueItem>, Vec<QueueItem>) =
+(B[m[31m-            items.get().into_iter().partition(|item| item.login_not_needed);
+(B[m[32m+        let (hidden, pending): (Vec<QueueItem>, Vec<QueueItem>) = items
+(B[m[32m+            .get()
+(B[m[32m+            .into_iter()
+(B[m[32m+            .partition(|item| item.login_not_needed);
+(B[m         let count = pending.len();
+         let should_render = show_empty
+             || loading.get()
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:17:
+ use crate::server_fns::case_properties::CaseProperty;
+ use crate::server_fns::case_team::load_case_team;
+ use crate::server_fns::cases::list_case_team;
+[31m-use crate::server_fns::users::AccountRole;
+(B[m use crate::server_fns::err_text;
+[32m+use crate::server_fns::users::AccountRole;
+(B[m use crate::state::AppState;
+ 
+ const CARD: &str =
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:267:
+         .into_any()
+     };
+ 
+[31m-
+(B[m[31m-
+(B[m     let intake = Memo::new(move |_| properties.with(|all| intake_status(all)));
+     let intake_item = move || {
+         let (intake_active, intake_summary) = intake.get();
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:438:
+         })?;
+         let safety = properties.with(|all| {
+             let mut safety = ClientSafety::default();
+[31m-            for p in all.iter().filter(|p| p.visibility == Visibility::VolunteerOnly) {
+(B[m[32m+            for p in all
+(B[m[32m+                .iter()
+(B[m[32m+                .filter(|p| p.visibility == Visibility::VolunteerOnly)
+(B[m[32m+            {
+(B[m                 safety.add_answer(&p.key, &p.value);
+             }
+             safety
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:446:
+         let warnings = safety.warnings();
+         let safe_line = safety.safe_line();
+         let row = |label: &'static str, value: String| {
+[31m-            (!value.trim().is_empty()).then(|| view! {
+(B[m[31m-                <div class="flex justify-between gap-3">
+(B[m[31m-                    <dt class="text-slate-500">{label}</dt>
+(B[m[31m-                    <dd class="min-w-0 text-right break-words">{value}</dd>
+(B[m[31m-                </div>
+(B[m[32m+            (!value.trim().is_empty()).then(|| {
+(B[m[32m+                view! {
+(B[m[32m+                    <div class="flex justify-between gap-3">
+(B[m[32m+                        <dt class="text-slate-500">{label}</dt>
+(B[m[32m+                        <dd class="min-w-0 text-right break-words">{value}</dd>
+(B[m[32m+                    </div>
+(B[m[32m+                }
+(B[m             })
+         };
+         Some(view! {
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:322:
+         {
+             return;
+         }
+[31m-        let (Some(answers), Some(case_id)) =
+(B[m[31m-            (self.answers.try_get_untracked(), self.case_id.try_get_value())
+(B[m[31m-        else {
+(B[m[32m+        let (Some(answers), Some(case_id)) = (
+(B[m[32m+            self.answers.try_get_untracked(),
+(B[m[32m+            self.case_id.try_get_value(),
+(B[m[32m+        ) else {
+(B[m             return;
+         };
+         let slug = self.slug.to_string();
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:855:
+ 
+ /// Whether a question is shown where it is stored: a repeat entry's field
+ /// ("Child 2 gender") is judged by that entry's own answers.
+[31m-fn shown_at(question: QuestionnaireQuestion, storage_key: &str, values: &BTreeMap<String, String>) -> bool {
+(B[m[32m+fn shown_at(
+(B[m[32m+    question: QuestionnaireQuestion,
+(B[m[32m+    storage_key: &str,
+(B[m[32m+    values: &BTreeMap<String, String>,
+(B[m[32m+) -> bool {
+(B[m     let entry = storage_key
+         .strip_suffix(question.key)
+         .map(str::trim_end)
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:871:
+ /// than rebuilt from a reactive closure. Rebuilding on each answer change would
+ /// recreate the DOM nodes mid-typing, so the field being edited would lose focus
+ /// and drop characters.
+[31m-fn block_view(
+(B[m[31m-    block: QuestionnaireBlock,
+(B[m[31m-    answers: RwSignal<BTreeMap<String, String>>,
+(B[m[31m-) -> AnyView {
+(B[m[32m+fn block_view(block: QuestionnaireBlock, answers: RwSignal<BTreeMap<String, String>>) -> AnyView {
+(B[m     let questions = block
+         .questions
+         .iter()
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:881:
+         .map(|question| {
+             let question = *question;
+[31m-            let control =
+(B[m[31m-                question_control(question.key.to_string(), question.label.to_string(), question, answers);
+(B[m[32m+            let control = question_control(
+(B[m[32m+                question.key.to_string(),
+(B[m[32m+                question.label.to_string(),
+(B[m[32m+                question,
+(B[m[32m+                answers,
+(B[m[32m+            );
+(B[m             let hidden = move || {
+                 if answers.with(|values| question.show_when.holds(values)) {
+                     ""
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:969:
+     organizations: bool,
+ ) -> impl IntoView {
+     let key = StoredValue::new(storage_key);
+[31m-    let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m[32m+    let answer =
+(B[m[32m+        move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m     let set_answer = move |value: String| {
+         answers.update(|values| {
+             values.insert(key.get_value(), value);
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:976:
+         });
+     };
+ 
+[31m-    let required_now =
+(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
+(B[m[32m+    let required_now = move || {
+(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+(B[m[32m+    };
+(B[m 
+     let results = RwSignal::new(Vec::<(String, String)>::new());
+     let open = RwSignal::new(false);
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:998:
+                     .await
+                     .map(|list| list.into_iter().map(|o| (o.id, o.name)).collect::<Vec<_>>())
+             } else {
+[31m-                search_active_contacts(query)
+(B[m[31m-                    .await
+(B[m[31m-                    .map(|list| list.into_iter().map(|c| (c.id, c.label)).collect::<Vec<_>>())
+(B[m[32m+                search_active_contacts(query).await.map(|list| {
+(B[m[32m+                    list.into_iter()
+(B[m[32m+                        .map(|c| (c.id, c.label))
+(B[m[32m+                        .collect::<Vec<_>>()
+(B[m[32m+                })
+(B[m             };
+             match found {
+                 Ok(list) => {
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1138:
+     answers: RwSignal<BTreeMap<String, String>>,
+ ) -> impl IntoView {
+     let key = StoredValue::new(storage_key);
+[31m-    let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m[32m+    let answer =
+(B[m[32m+        move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m     let set_answer = move |value: String| {
+         answers.update(|values| {
+             values.insert(key.get_value(), value);
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1145:
+         });
+     };
+[31m-    let required_now =
+(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
+(B[m[32m+    let required_now = move || {
+(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+(B[m[32m+    };
+(B[m 
+     // A stored value that is not one of the options is free text already.
+     let is_other = move || {
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1202:
+     answers: RwSignal<BTreeMap<String, String>>,
+ ) -> AnyView {
+     let key = StoredValue::new(storage_key.clone());
+[31m-    let answer = move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m[32m+    let answer =
+(B[m[32m+        move || answers.with(|values| values.get(&key.get_value()).cloned().unwrap_or_default());
+(B[m     let set_answer = move |value: String| {
+         answers.update(|values| {
+             values.insert(key.get_value(), value);
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1211:
+     // Only require what is visible: the browser refuses to submit a form with an
+     // invalid `required` field, and cannot focus one inside a hidden container,
+     // so a hidden-but-required field silently blocks the whole questionnaire.
+[31m-    let required_now =
+(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
+(B[m[32m+    let required_now = move || {
+(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+(B[m[32m+    };
+(B[m 
+     let text_input = move |kind: &'static str| {
+         view! {
+Diff in /workspaces/mommys-heart/src/components/category_picker.rs:101:
+             }
+             // A ticked category stays in view while the list is narrowed, so
+             // what is selected is never hidden.
+[31m-            if !chosen.contains(&category.id)
+(B[m[31m-                && !matches_category_query(&category.label(), &query)
+(B[m[32m+            if !chosen.contains(&category.id) && !matches_category_query(&category.label(), &query)
+(B[m             {
+                 continue;
+             }
+Diff in /workspaces/mommys-heart/src/components/contact_properties.rs:7:
+ use leptos::task::spawn_local;
+ 
+ use crate::helpers::sections;
+[32m+use crate::server_fns::contact_directory::get_contact;
+(B[m use crate::server_fns::contact_properties::{
+     add_missing_contact_property_defaults, list_contact_properties, set_contact_properties,
+     ContactProperty,
+Diff in /workspaces/mommys-heart/src/components/contact_properties.rs:13:
+ };
+[31m-use crate::server_fns::contact_rules::{apply_contact_rule_fields, contact_rule_guidance, RuleField};
+(B[m[31m-use crate::server_fns::contact_directory::get_contact;
+(B[m[32m+use crate::server_fns::contact_rules::{
+(B[m[32m+    apply_contact_rule_fields, contact_rule_guidance, RuleField,
+(B[m[32m+};
+(B[m use crate::server_fns::err_text;
+ use crate::state::AppState;
+ 
+Diff in /workspaces/mommys-heart/src/components/property_rows.rs:71:
+     rows.retain(|row| {
+         !row.managed
+             || !row.value.trim().is_empty()
+[31m-            || fields.iter().any(|field| field.matches(&row.section, &row.key))
+(B[m[32m+            || fields
+(B[m[32m+                .iter()
+(B[m[32m+                .any(|field| field.matches(&row.section, &row.key))
+(B[m     });
+ 
+     for field in fields {
+Diff in /workspaces/mommys-heart/src/components/property_rows.rs:111:
+ }
+ 
+ #[component]
+[31m-pub fn PropertyRowsEditor(rows: RwSignal<Vec<PropertyRow>>, next_id: RwSignal<usize>) -> impl IntoView {
+(B[m[32m+pub fn PropertyRowsEditor(
+(B[m[32m+    rows: RwSignal<Vec<PropertyRow>>,
+(B[m[32m+    next_id: RwSignal<usize>,
+(B[m[32m+) -> impl IntoView {
+(B[m     let add_row = move |_| {
+         next_id.update(|id| *id += 1);
+         let id = next_id.get_untracked();
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:109:
+         "Unsafe contact methods",
+         "Unsafe contact methods",
+         MultiSelect(&[
+[31m-            "Call", "Text", "Email", "Voicemail", "Mail", "None", "Other",
+(B[m[32m+            "Call",
+(B[m[32m+            "Text",
+(B[m[32m+            "Email",
+(B[m[32m+            "Voicemail",
+(B[m[32m+            "Mail",
+(B[m[32m+            "None",
+(B[m[32m+            "Other",
+(B[m         ]),
+     ),
+     Q::new(
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:433:
+         key: "Immigrant identity",
+         values: &["Yes", "Unsure"],
+     }),
+[31m-    Q::new(
+(B[m[31m-        "Veteran status",
+(B[m[31m-        "Veteran status",
+(B[m[31m-        Select(YES_NO),
+(B[m[31m-    ),
+(B[m[32m+    Q::new("Veteran status", "Veteran status", Select(YES_NO)),
+(B[m ];
+ 
+ // ── Section 6: income, employment, benefits ──────────────────────────────────
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:573:
+             "Other",
+         ]),
+     ),
+[31m-    Q::new("Income sources", "Income source(s)", MultiSelect(INCOME_SOURCES)),
+(B[m     Q::new(
+[32m+        "Income sources",
+(B[m[32m+        "Income source(s)",
+(B[m[32m+        MultiSelect(INCOME_SOURCES),
+(B[m[32m+    ),
+(B[m[32m+    Q::new(
+(B[m         "Number of income sources to detail",
+         "How many income sources need amounts recorded?",
+         Number,
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:708:
+     Q::new(
+         "Digital access level",
+         "Digital access and skills",
+[31m-        Select(&[
+(B[m[31m-            "Independent",
+(B[m[31m-            "Some help",
+(B[m[31m-            "Significant help",
+(B[m[31m-            "No access",
+(B[m[31m-        ]),
+(B[m[32m+        Select(&["Independent", "Some help", "Significant help", "No access"]),
+(B[m     ),
+     Q::new(
+         "Digital tasks needing help",
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:720:
+         "Digital tasks needing help",
+[31m-        MultiSelect(&[
+(B[m[31m-            "Email",
+(B[m[31m-            "Upload files",
+(B[m[31m-            "Video",
+(B[m[31m-            "Online forms",
+(B[m[31m-            "Other",
+(B[m[31m-        ]),
+(B[m[32m+        MultiSelect(&["Email", "Upload files", "Video", "Online forms", "Other"]),
+(B[m     )
+     .optional(),
+     Q::new(
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:849:
+     Q::new(
+         "Work, school, or housing interference",
+         "Work / school / housing interference",
+[31m-        MultiSelect(&[
+(B[m[31m-            "Work",
+(B[m[31m-            "School",
+(B[m[31m-            "Housing",
+(B[m[31m-            "Appointments",
+(B[m[31m-            "None",
+(B[m[31m-            "Other",
+(B[m[31m-        ]),
+(B[m[32m+        MultiSelect(&["Work", "School", "Housing", "Appointments", "None", "Other"]),
+(B[m     )
+     .when(SAFETY_TRIGGER),
+     Q::new(
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:106:
+                     .map(str::trim)
+                     .any(|part| values.iter().any(|value| part == *value))
+             }
+[31m-            ShowWhen::CountAbove { key, than } => {
+(B[m[31m-                answer(key).parse::<i64>().map(|n| n > *than).unwrap_or(false)
+(B[m[31m-            }
+(B[m[32m+            ShowWhen::CountAbove { key, than } => answer(key)
+(B[m[32m+                .parse::<i64>()
+(B[m[32m+                .map(|n| n > *than)
+(B[m[32m+                .unwrap_or(false),
+(B[m             ShowWhen::Any(conditions) => conditions
+                 .iter()
+                 .any(|condition| condition.holds_in_entry(answers, entry)),
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:137:
+ 
+ impl QuestionnaireQuestion {
+     /// A required, always-shown question — the common case.
+[31m-    pub const fn new(
+(B[m[31m-        key: &'static str,
+(B[m[31m-        label: &'static str,
+(B[m[31m-        input: QuestionnaireInput,
+(B[m[31m-    ) -> Self {
+(B[m[32m+    pub const fn new(key: &'static str, label: &'static str, input: QuestionnaireInput) -> Self {
+(B[m         Self {
+             key,
+             label,
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:265:
+     /// Every question in every block, ignoring conditions. Used where the shape
+     /// of the form matters but the answers do not.
+     pub fn all_questions(&self) -> impl Iterator<Item = &'static QuestionnaireQuestion> {
+[31m-        self.blocks
+(B[m[31m-            .iter()
+(B[m[31m-            .flat_map(|block| block.questions.iter())
+(B[m[32m+        self.blocks.iter().flat_map(|block| block.questions.iter())
+(B[m     }
+ 
+     /// The questions currently shown, given the answers so far.
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:288:
+     }
+ 
+     /// Every question currently shown, as `(label, stored key)`, in the order saved.
+[31m-    pub fn visible_answer_labels(&self, answers: &BTreeMap<String, String>) -> Vec<(String, String)> {
+(B[m[32m+    pub fn visible_answer_labels(
+(B[m[32m+        &self,
+(B[m[32m+        answers: &BTreeMap<String, String>,
+(B[m[32m+    ) -> Vec<(String, String)> {
+(B[m         let mut rows = self
+             .visible_questions(answers)
+             .into_iter()
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:295:
+             .map(|question| (question.label.to_string(), question.key.to_string()))
+             .collect::<Vec<_>>();
+[31m-        rows.extend(self.visible_repeat_fields(answers).into_iter().map(|(key, field)| {
+(B[m[31m-            // "Child 2 gender" reads "Child 2 — Gender".
+(B[m[31m-            let entry = key.strip_suffix(field.key).unwrap_or(&key).trim_end();
+(B[m[31m-            (format!("{entry} \u{2014} {}", field.label), key)
+(B[m[31m-        }));
+(B[m[32m+        rows.extend(
+(B[m[32m+            self.visible_repeat_fields(answers)
+(B[m[32m+                .into_iter()
+(B[m[32m+                .map(|(key, field)| {
+(B[m[32m+                    // "Child 2 gender" reads "Child 2 — Gender".
+(B[m[32m+                    let entry = key.strip_suffix(field.key).unwrap_or(&key).trim_end();
+(B[m[32m+                    (format!("{entry} \u{2014} {}", field.label), key)
+(B[m[32m+                }),
+(B[m[32m+        );
+(B[m         rows
+     }
+ 
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:621:
+                 property(key, value)
+             }),
+     );
+[31m-    properties.push(property(COMPLETED_KEY.to_string(), COMPLETED_VALUE.to_string()));
+(B[m[32m+    properties.push(property(
+(B[m[32m+        COMPLETED_KEY.to_string(),
+(B[m[32m+        COMPLETED_VALUE.to_string(),
+(B[m[32m+    ));
+(B[m     properties
+ }
+ 
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:38:
+     )
+     .optional()
+     .help("One per line."),
+[31m-    Q::new("Opposing party date of birth", "Opposing party date of birth", Date),
+(B[m     Q::new(
+[32m+        "Opposing party date of birth",
+(B[m[32m+        "Opposing party date of birth",
+(B[m[32m+        Date,
+(B[m[32m+    ),
+(B[m[32m+    Q::new(
+(B[m         "Opposing party date of birth status",
+         "If the date of birth is not known",
+         Select(&["Provided above", "Unknown"]),
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:48:
+     Q::new(
+         "Opposing party gender",
+         "Opposing party gender",
+[31m-        Select(&[
+(B[m[31m-            "Woman", "Man", "Nonbinary", "Another", "Unsure", "Declined",
+(B[m[31m-        ]),
+(B[m[32m+        Select(&["Woman", "Man", "Nonbinary", "Another", "Unsure", "Declined"]),
+(B[m     ),
+     Q::new(
+         "Opposing party relationship to client",
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:186:
+     Q::new("Case caption", "Case caption", Text)
+         .when(FILED)
+         .help("The names as they appear on the papers."),
+[31m-    Q::new("Index or docket number", "Index / docket / petition number", Text).when(FILED),
+(B[m     Q::new(
+[32m+        "Index or docket number",
+(B[m[32m+        "Index / docket / petition number",
+(B[m[32m+        Text,
+(B[m[32m+    )
+(B[m[32m+    .when(FILED),
+(B[m[32m+    Q::new(
+(B[m         "Judge or referee",
+         "Judge / referee / support magistrate",
+         Text,
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:401:
+         "Current child-support or maintenance order",
+         Select(YES_NO_UNSURE),
+     ),
+[31m-    Q::new("Ordered support amount", "Current ordered support amount", Currency).when(
+(B[m[31m-        ShowWhen::AnswerIs {
+(B[m[31m-            key: "Current support order",
+(B[m[31m-            values: &["Yes"],
+(B[m[31m-        },
+(B[m[31m-    ),
+(B[m     Q::new(
+[32m+        "Ordered support amount",
+(B[m[32m+        "Current ordered support amount",
+(B[m[32m+        Currency,
+(B[m[32m+    )
+(B[m[32m+    .when(ShowWhen::AnswerIs {
+(B[m[32m+        key: "Current support order",
+(B[m[32m+        values: &["Yes"],
+(B[m[32m+    }),
+(B[m[32m+    Q::new(
+(B[m         "Ordered support frequency",
+         "Current ordered support frequency",
+         Select(&[
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:423:
+         key: "Current support order",
+         values: &["Yes"],
+     }),
+[31m-    Q::new("Claimed support arrears", "Claimed support arrears", Currency).optional(),
+(B[m     Q::new(
+[31m-        "Arrears as-of date",
+(B[m[31m-        "Arrears as-of date",
+(B[m[31m-        Date,
+(B[m[32m+        "Claimed support arrears",
+(B[m[32m+        "Claimed support arrears",
+(B[m[32m+        Currency,
+(B[m     )
+     .optional(),
+[32m+    Q::new("Arrears as-of date", "Arrears as-of date", Date).optional(),
+(B[m ];
+ 
+ const FAMILY_CHILD_SUPPORT: &[Q] = &[
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:473:
+ 
+ const FAMILY_MATRIMONIAL: &[Q] = &[
+     Q::new("Date of marriage", "Date of marriage", Date),
+[32m+    Q::new("Date of separation", "Date of separation", Date).optional(),
+(B[m     Q::new(
+[31m-        "Date of separation",
+(B[m[31m-        "Date of separation",
+(B[m[31m-        Date,
+(B[m[31m-    )
+(B[m[31m-    .optional(),
+(B[m[31m-    Q::new(
+(B[m         "Marital residence status",
+         "Marital residence status",
+         SelectOther(&[
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:618:
+ 
+ const IMMIGRATION_QUESTIONS: &[Q] = &[
+     Q::new("Country of citizenship", "Country of citizenship", Text),
+[31m-    Q::new("Most recent US entry date", "Most recent U.S. entry date", Date).optional(),
+(B[m     Q::new(
+[32m+        "Most recent US entry date",
+(B[m[32m+        "Most recent U.S. entry date",
+(B[m[32m+        Date,
+(B[m[32m+    )
+(B[m[32m+    .optional(),
+(B[m[32m+    Q::new(
+(B[m         "Manner or status at entry",
+         "Manner / status at entry",
+         SelectOther(&[
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1034:
+     Q::new(
+         "Desired schedule",
+         "Desired schedule",
+[31m-        MultiSelect(&[
+(B[m[31m-            "Full time",
+(B[m[31m-            "Part time",
+(B[m[31m-            "Day",
+(B[m[31m-            "Evening",
+(B[m[31m-            "Weekend",
+(B[m[31m-        ]),
+(B[m[32m+        MultiSelect(&["Full time", "Part time", "Day", "Evening", "Weekend"]),
+(B[m     ),
+     Q::new(
+         "Desired modality",
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1086:
+     Q::new(
+         "Ready to apply",
+         "Ready to apply",
+[31m-        Select(&[
+(B[m[31m-            "Now",
+(B[m[31m-            "Within 30 days",
+(B[m[31m-            "1-3 months",
+(B[m[31m-            "Not yet",
+(B[m[31m-            "Unsure",
+(B[m[31m-        ]),
+(B[m[32m+        Select(&["Now", "Within 30 days", "1-3 months", "Not yet", "Unsure"]),
+(B[m     ),
+ ];
+ 
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/specialized.rs:1251:
+             "Referred out",
+         ]),
+     ),
+[31m-    Q::new(
+(B[m[31m-        "Monitors assigned",
+(B[m[31m-        "Monitors assigned",
+(B[m[31m-        Number,
+(B[m[31m-    ),
+(B[m[32m+    Q::new("Monitors assigned", "Monitors assigned", Number),
+(B[m     Q::new(
+         "Maximum concurrent families",
+         "Maximum concurrent families for this case or shift",
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:61:
+     ("Mental Health Services", "Mental health support"),
+     ("Immigration Paperwork Assistance", "Immigration"),
+     ("Economic Empowerment", "Career development"),
+[31m-    ("Supervised Visitation and Safe Exchange", SUPERVISED_VISITATION),
+(B[m[32m+    (
+(B[m[32m+        "Supervised Visitation and Safe Exchange",
+(B[m[32m+        SUPERVISED_VISITATION,
+(B[m[32m+    ),
+(B[m ];
+ 
+ pub fn service_label(stored: &str) -> &str {
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:228:
+             );
+         }
+         if self.legal_name.trim().is_empty() {
+[31m-            push(LegalName, "Full legal name: enter your name", "Enter your full legal name.");
+(B[m[32m+            push(
+(B[m[32m+                LegalName,
+(B[m[32m+                "Full legal name: enter your name",
+(B[m[32m+                "Enter your full legal name.",
+(B[m[32m+            );
+(B[m         }
+         if self.signature_name.trim().is_empty() {
+             push(
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:238:
+             );
+         }
+         if self.email.trim().is_empty() {
+[31m-            push(Email, "Email address: enter your email", "Enter your email address.");
+(B[m[32m+            push(
+(B[m[32m+                Email,
+(B[m[32m+                "Email address: enter your email",
+(B[m[32m+                "Enter your email address.",
+(B[m[32m+            );
+(B[m         } else if !is_email(&self.email) {
+             push(
+                 Email,
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:293:
+             push(DateOfBirth, summary, message);
+         }
+         if self.phone.trim().is_empty() {
+[31m-            push(Phone, "Phone: enter a phone number", "Enter your phone number.");
+(B[m[32m+            push(
+(B[m[32m+                Phone,
+(B[m[32m+                "Phone: enter a phone number",
+(B[m[32m+                "Enter your phone number.",
+(B[m[32m+            );
+(B[m         } else if format_phone(&self.phone).is_none() {
+             push(
+                 Phone,
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:336:
+             );
+         }
+         let limits: [(DetailsField, &str, &String, usize); 13] = [
+[31m-            (LegalName, "Full legal name", &self.legal_name, MAX_NAME_CHARS),
+(B[m[31m-            (Signature, "Electronic signature", &self.signature_name, MAX_NAME_CHARS),
+(B[m[32m+            (
+(B[m[32m+                LegalName,
+(B[m[32m+                "Full legal name",
+(B[m[32m+                &self.legal_name,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                Signature,
+(B[m[32m+                "Electronic signature",
+(B[m[32m+                &self.signature_name,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m             (Email, "Email address", &self.email, MAX_EMAIL_CHARS),
+[31m-            (MinorName, "Minor's full legal name", &self.minor_name, MAX_NAME_CHARS),
+(B[m[31m-            (GuardianName, "Parent or guardian's full legal name", &self.guardian_name, MAX_NAME_CHARS),
+(B[m[31m-            (GuardianSignature, "Parent or guardian's electronic signature", &self.guardian_signature, MAX_NAME_CHARS),
+(B[m[31m-            (GuardianRelationship, "Relationship to the minor", &self.guardian_relationship, MAX_NAME_CHARS),
+(B[m[31m-            (GuardianEmail, "Parent or guardian's email", &self.guardian_email, MAX_EMAIL_CHARS),
+(B[m[32m+            (
+(B[m[32m+                MinorName,
+(B[m[32m+                "Minor's full legal name",
+(B[m[32m+                &self.minor_name,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                GuardianName,
+(B[m[32m+                "Parent or guardian's full legal name",
+(B[m[32m+                &self.guardian_name,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                GuardianSignature,
+(B[m[32m+                "Parent or guardian's electronic signature",
+(B[m[32m+                &self.guardian_signature,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                GuardianRelationship,
+(B[m[32m+                "Relationship to the minor",
+(B[m[32m+                &self.guardian_relationship,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                GuardianEmail,
+(B[m[32m+                "Parent or guardian's email",
+(B[m[32m+                &self.guardian_email,
+(B[m[32m+                MAX_EMAIL_CHARS,
+(B[m[32m+            ),
+(B[m             (Phone, "Phone", &self.phone, MAX_PHONE_CHARS),
+[31m-            (EmergencyName, "Emergency contact name", &self.emergency_name, MAX_NAME_CHARS),
+(B[m[31m-            (EmergencyRelationship, "Emergency contact relationship", &self.emergency_relationship, MAX_NAME_CHARS),
+(B[m[31m-            (EmergencyPhone, "Emergency contact phone", &self.emergency_phone, MAX_PHONE_CHARS),
+(B[m[31m-            (HeardAboutDetail, "How you heard about us", &self.heard_about_detail, MAX_REFERRAL_DETAIL_CHARS),
+(B[m[32m+            (
+(B[m[32m+                EmergencyName,
+(B[m[32m+                "Emergency contact name",
+(B[m[32m+                &self.emergency_name,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                EmergencyRelationship,
+(B[m[32m+                "Emergency contact relationship",
+(B[m[32m+                &self.emergency_relationship,
+(B[m[32m+                MAX_NAME_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                EmergencyPhone,
+(B[m[32m+                "Emergency contact phone",
+(B[m[32m+                &self.emergency_phone,
+(B[m[32m+                MAX_PHONE_CHARS,
+(B[m[32m+            ),
+(B[m[32m+            (
+(B[m[32m+                HeardAboutDetail,
+(B[m[32m+                "How you heard about us",
+(B[m[32m+                &self.heard_about_detail,
+(B[m[32m+                MAX_REFERRAL_DETAIL_CHARS,
+(B[m[32m+            ),
+(B[m         ];
+         for (field, label, value, max) in limits {
+             let already_flagged = errors.iter().any(|error| error.field == field);
+Diff in /workspaces/mommys-heart/src/helpers/client_details.rs:442:
+         "Enter your date of birth as a valid date.",
+     );
+     if value.is_empty() {
+[31m-        return Err(("Date of birth: enter your date of birth", "Enter your date of birth."));
+(B[m[32m+        return Err((
+(B[m[32m+            "Date of birth: enter your date of birth",
+(B[m[32m+            "Enter your date of birth.",
+(B[m[32m+        ));
+(B[m     }
+     let (year, _, _) = dates::parse_iso(value).ok_or(MALFORMED)?;
+     if year < EARLIEST_BIRTH_YEAR {
+Diff in /workspaces/mommys-heart/src/helpers/format.rs:120:
+     let Some(time) = stamp.get(11..16) else {
+         return String::new();
+     };
+[31m-    let hour = time.get(..2).and_then(|h| h.parse::<u32>().ok()).unwrap_or(0);
+(B[m[32m+    let hour = time
+(B[m[32m+        .get(..2)
+(B[m[32m+        .and_then(|h| h.parse::<u32>().ok())
+(B[m[32m+        .unwrap_or(0);
+(B[m     let minute = time.get(3..5).unwrap_or("00");
+     let suffix = if hour >= 12 { "PM" } else { "AM" };
+     let hour12 = match hour % 12 {
+Diff in /workspaces/mommys-heart/src/helpers/volunteer_details.rs:431:
+             "Legal".to_string(),
+             "Astronaut".to_string(),
+         ];
+[31m-        assert_eq!(normalize_specialties(&picked), vec!["Legal", "Grant Writing"]);
+(B[m[32m+        assert_eq!(
+(B[m[32m+            normalize_specialties(&picked),
+(B[m[32m+            vec!["Legal", "Grant Writing"]
+(B[m[32m+        );
+(B[m     }
+ 
+     #[test]
+Diff in /workspaces/mommys-heart/src/helpers/volunteer_details.rs:438:
+     fn category_ids_match_the_migration() {
+         assert_eq!(specialty_category_id("Legal"), "cc-vs-legal");
+[31m-        assert_eq!(specialty_category_id("AI and Automation"), "cc-vs-ai-and-automation");
+(B[m         assert_eq!(
+[32m+            specialty_category_id("AI and Automation"),
+(B[m[32m+            "cc-vs-ai-and-automation"
+(B[m[32m+        );
+(B[m[32m+        assert_eq!(
+(B[m             specialty_category_id("Finance, Accounting, and Bookkeeping"),
+             "cc-vs-finance-accounting-and-bookkeeping"
+         );
+Diff in /workspaces/mommys-heart/src/helpers/volunteer_details.rs:454:
+         ids.sort();
+         ids.dedup();
+         assert_eq!(ids.len(), VOLUNTEER_SPECIALTIES.len());
+[31m-        assert!(VOLUNTEER_SPECIALTIES.iter().all(|specialty| !specialty.contains('/')));
+(B[m[32m+        assert!(VOLUNTEER_SPECIALTIES
+(B[m[32m+            .iter()
+(B[m[32m+            .all(|specialty| !specialty.contains('/')));
+(B[m     }
+ }
+ 
+Diff in /workspaces/mommys-heart/src/pages/bulk_properties.rs:117:
+     });
+     // Kept out of the view: the `>=` comparison would be parsed as a tag close
+     // inside the `view!` macro.
+[31m-    let on_last_page =
+(B[m[31m-        Signal::derive(move || offset.get() + CANDIDATE_PAGE_SIZE >= total.get());
+(B[m[32m+    let on_last_page = Signal::derive(move || offset.get() + CANDIDATE_PAGE_SIZE >= total.get());
+(B[m     let has_applied_target = Signal::derive(move || applied_target.get().is_named());
+ 
+     let current_property = move || PropertyRef {
+Diff in /workspaces/mommys-heart/src/pages/bulk_properties.rs:175:
+         let generation = search_generation.get_untracked();
+         loading.set(true);
+         spawn_local(async move {
+[31m-            let result =
+(B[m[31m-                list_bulk_property_candidates(chosen, filters, target, page_offset, CANDIDATE_PAGE_SIZE)
+(B[m[31m-                    .await;
+(B[m[32m+            let result = list_bulk_property_candidates(
+(B[m[32m+                chosen,
+(B[m[32m+                filters,
+(B[m[32m+                target,
+(B[m[32m+                page_offset,
+(B[m[32m+                CANDIDATE_PAGE_SIZE,
+(B[m[32m+            )
+(B[m[32m+            .await;
+(B[m             if search_generation.get_untracked() != generation {
+                 return;
+             }
+Diff in /workspaces/mommys-heart/src/pages/bulk_properties.rs:356:
+ 
+     let candidate_rows = move || {
+         if loading.get() {
+[31m-            return view! { <p class="p-4 text-sm text-slate-500">"Loading\u{2026}"</p> }.into_any();
+(B[m[32m+            return view! { <p class="p-4 text-sm text-slate-500">"Loading\u{2026}"</p> }
+(B[m[32m+                .into_any();
+(B[m         }
+         let rows = candidates.get();
+         if rows.is_empty() {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:6:
+ use leptos_router::components::A;
+ use leptos_router::hooks::{use_navigate, use_params_map};
+ 
+[32m+use crate::components::case_tabs::CaseTab;
+(B[m use crate::components::design::{
+[31m-    icon, Icon, StatusPill, Tone, VolunteersOnlyBadge, BTN, BTN_PRIMARY, BTN_SM, CARD, CARD_HEAD, ERRMSG, FIELD, HINT, INPUT, LBL,
+(B[m[31m-    MUTED, SAVED, SERIF_H1, SERIF_H2, SERIF_PAGE_H2,
+(B[m[32m+    icon, Icon, StatusPill, Tone, VolunteersOnlyBadge, BTN, BTN_PRIMARY, BTN_SM, CARD, CARD_HEAD,
+(B[m[32m+    ERRMSG, FIELD, HINT, INPUT, LBL, MUTED, SAVED, SERIF_H1, SERIF_H2, SERIF_PAGE_H2,
+(B[m };
+ use crate::components::guard::require_login;
+ use crate::components::layout::Layout;
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:15:
+ use crate::components::loading::Loading;
+[31m-use crate::components::case_tabs::CaseTab;
+(B[m[31m-use crate::helpers::format::{clock_label, date_parts, encode_query, date_long};
+(B[m[32m+use crate::helpers::format::{clock_label, date_long, date_parts, encode_query};
+(B[m use crate::server_fns::case_notes::{
+     add_case_note_addendum, admin_inspect_case_note_draft, case_note_access,
+     create_case_note_draft, discard_case_note_draft, file_case_note_document,
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:21:
+[31m-    finalize_case_note_draft, fold_v1_fields, follow_up_field, has_prompts, strip_unanswered_prompts, list_case_notes, load_case_note,
+(B[m[31m-    load_case_note_context, load_case_note_document, save_case_note_draft, AddendumCategory,
+(B[m[31m-    CaseNoteAddendumInput, CaseNoteAudience, CaseNoteContext, CaseNoteDetail, CaseNoteDocument, CaseNoteDraftInput,
+(B[m[32m+    finalize_case_note_draft, fold_v1_fields, follow_up_field, has_prompts, list_case_notes,
+(B[m[32m+    load_case_note, load_case_note_context, load_case_note_document, normalize_multiline,
+(B[m[32m+    save_case_note_draft, strip_unanswered_prompts, AddendumCategory, CaseNoteAddendumInput,
+(B[m[32m+    CaseNoteAudience, CaseNoteContext, CaseNoteDetail, CaseNoteDocument, CaseNoteDraftInput,
+(B[m     CaseNoteFollowUp, CaseNoteInteractionType, CaseNoteListFilters, CaseNoteListItem,
+     CaseNoteState, CaseNoteValidationError, CompletionOutcome, ContactCategory, ContactDirection,
+[31m-    ContactStatus, FinalizeOutcome, InformationSource, NoteParticipant, ServiceArea, UrgencyFilter,
+(B[m[31m-    UrgencyLevel, CONTACT_METHODS, LISTED_INTERACTIONS, MAX_DURATION_MINUTES, MAX_FOLLOW_UPS, MAX_LONG_TEXT_CHARS,
+(B[m[31m-    MAX_MEDIUM_TEXT_CHARS, MAX_MULTISELECT_CHOICES, MAX_NARRATIVE_CHARS, MAX_SHORT_TEXT_CHARS,
+(B[m[31m-    NARRATIVE_PROMPTS, NOTE_PURPOSES, DRAFT_CHANGED_ELSEWHERE, SavedDraft, normalize_multiline,
+(B[m[32m+    ContactStatus, FinalizeOutcome, InformationSource, NoteParticipant, SavedDraft, ServiceArea,
+(B[m[32m+    UrgencyFilter, UrgencyLevel, CONTACT_METHODS, DRAFT_CHANGED_ELSEWHERE, LISTED_INTERACTIONS,
+(B[m[32m+    MAX_DURATION_MINUTES, MAX_FOLLOW_UPS, MAX_LONG_TEXT_CHARS, MAX_MEDIUM_TEXT_CHARS,
+(B[m[32m+    MAX_MULTISELECT_CHOICES, MAX_NARRATIVE_CHARS, MAX_SHORT_TEXT_CHARS, NARRATIVE_PROMPTS,
+(B[m[32m+    NOTE_PURPOSES,
+(B[m };
+ use crate::server_fns::case_plan::{list_note_follow_up_assignees, PlanAssignee};
+ use crate::server_fns::err_text;
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:35:
+ const PAGE_SIZE: i64 = 10;
+ const INPUT_CLASS: &str = "w-full rounded-xl border border-sand-500 bg-white px-3.5 py-2 text-[14.5px] text-slate-200 focus:border-primary-600 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60";
+ const LABEL_CLASS: &str = "block text-[13.5px] font-bold text-ink-600";
+[31m-const PANEL_CLASS: &str = "rounded-card border border-slate-800 bg-white shadow-card px-[22px] pt-[18px] pb-5";
+(B[m[32m+const PANEL_CLASS: &str =
+(B[m[32m+    "rounded-card border border-slate-800 bg-white shadow-card px-[22px] pt-[18px] pb-5";
+(B[m 
+ trait ChoiceLabel: Copy {
+     fn choice_label(self) -> &'static str;
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:292:
+ 
+     let list_view = move || {
+         if let Some(message) = load_error.get() {
+[31m-            return view! { <p class=ERRMSG>"Could not load case notes: " {message}</p> }.into_any();
+(B[m[32m+            return view! { <p class=ERRMSG>"Could not load case notes: " {message}</p> }
+(B[m[32m+                .into_any();
+(B[m         }
+         let rows = items.get();
+         if rows.is_empty() {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:413:
+         }
+     };
+ 
+[31m-    let load_more = move || {
+(B[m[31m-        (items.with(|all| all.len() as i64) < total.get()).then(|| view! {
+(B[m[32m+    let load_more =
+(B[m[32m+        move || {
+(B[m[32m+            (items.with(|all| all.len() as i64) < total.get()).then(|| view! {
+(B[m             <div>
+                 <button
+                     type="button"
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:426:
+                 </button>
+             </div>
+         })
+[31m-    };
+(B[m[32m+        };
+(B[m 
+     let new_href = format!("/cases/{}/notes/new", case_id_sv.get_value());
+     let select_class = INPUT;
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:691:
+ #[component]
+ fn AddendaList(note: CaseNoteDetail) -> impl IntoView {
+     if note.addenda.is_empty() {
+[31m-        return view! { <p class=format!("text-[14.5px] {MUTED}")>"No addenda yet."</p> }.into_any();
+(B[m[32m+        return view! { <p class=format!("text-[14.5px] {MUTED}")>"No addenda yet."</p> }
+(B[m[32m+            .into_any();
+(B[m     }
+     note.addenda
+         .into_iter()
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:990:
+         let target = if focusable {
+             Some(element.clone())
+         } else {
+[31m-            element.query_selector("input, select, textarea").ok().flatten()
+(B[m[32m+            element
+(B[m[32m+                .query_selector("input, select, textarea")
+(B[m[32m+                .ok()
+(B[m[32m+                .flatten()
+(B[m         };
+         element.scroll_into_view();
+         if let Some(target) = target.and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1033:
+         &["activity_date", "start_time"],
+     );
+     check(old.total_minutes != new.total_minutes, &["total_minutes"]);
+[31m-    check(old.delayed_entry_reason != new.delayed_entry_reason, &["delayed_entry_reason"]);
+(B[m[31m-    check(old.primary_interaction != new.primary_interaction, &["primary_interaction"]);
+(B[m[31m-    check(old.contact_status != new.contact_status, &["contact_status"]);
+(B[m[32m+    check(
+(B[m[32m+        old.delayed_entry_reason != new.delayed_entry_reason,
+(B[m[32m+        &["delayed_entry_reason"],
+(B[m[32m+    );
+(B[m[32m+    check(
+(B[m[32m+        old.primary_interaction != new.primary_interaction,
+(B[m[32m+        &["primary_interaction"],
+(B[m[32m+    );
+(B[m[32m+    check(
+(B[m[32m+        old.contact_status != new.contact_status,
+(B[m[32m+        &["contact_status"],
+(B[m[32m+    );
+(B[m     check(old.narrative != new.narrative, &["narrative"]);
+     for (index, row) in new.follow_ups.iter().enumerate() {
+         let before = old.follow_ups.get(index);
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1255:
+             return;
+         };
+         if current.normalized().validate_draft().is_err() {
+[31m-            self.status.set(SaveStatus::Failed(UNSAVABLE_DRAFT.to_string()));
+(B[m[32m+            self.status
+(B[m[32m+                .set(SaveStatus::Failed(UNSAVABLE_DRAFT.to_string()));
+(B[m             return;
+         }
+         {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1395:
+ 
+ #[component]
+ fn SaveStatusLine(status: RwSignal<SaveStatus>) -> impl IntoView {
+[31m-    move || match status.get() {
+(B[m[32m+    move || {
+(B[m[32m+        match status.get() {
+(B[m         SaveStatus::NotSaved => view! {
+             <span class="inline-flex items-center gap-1.5 text-[13.5px] text-slate-500" role="status">
+                 <svg class="h-4 w-4 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7.5v.01"></path></svg>
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1422:
+         }
+         .into_any(),
+     }
+[32m+    }
+(B[m }
+ 
+ #[component]
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1443:
+         .as_ref()
+         .map(|detail| date_long(&detail.created_at))
+         .unwrap_or_else(|| date_long(&today()));
+[31m-    let needs_fold = initial.as_ref().is_some_and(|detail| detail.form_version < 2);
+(B[m[31m-    let start = initial.as_ref().map(|detail| {
+(B[m[31m-        let mut draft = detail.draft.clone();
+(B[m[31m-        if needs_fold {
+(B[m[31m-            fold_v1_fields(&mut draft);
+(B[m[31m-        }
+(B[m[31m-        draft
+(B[m[31m-    }).unwrap_or_else(|| {
+(B[m[31m-        let now = now_stamp();
+(B[m[31m-        CaseNoteDraftInput {
+(B[m[31m-            activity_date: now.get(..10).unwrap_or_default().to_string(),
+(B[m[31m-            start_time: now.get(11..16).unwrap_or_default().to_string(),
+(B[m[31m-            narrative: prompts_block(),
+(B[m[31m-            ..CaseNoteDraftInput::default()
+(B[m[31m-        }
+(B[m[31m-    });
+(B[m[32m+    let needs_fold = initial
+(B[m[32m+        .as_ref()
+(B[m[32m+        .is_some_and(|detail| detail.form_version < 2);
+(B[m[32m+    let start = initial
+(B[m[32m+        .as_ref()
+(B[m[32m+        .map(|detail| {
+(B[m[32m+            let mut draft = detail.draft.clone();
+(B[m[32m+            if needs_fold {
+(B[m[32m+                fold_v1_fields(&mut draft);
+(B[m[32m+            }
+(B[m[32m+            draft
+(B[m[32m+        })
+(B[m[32m+        .unwrap_or_else(|| {
+(B[m[32m+            let now = now_stamp();
+(B[m[32m+            CaseNoteDraftInput {
+(B[m[32m+                activity_date: now.get(..10).unwrap_or_default().to_string(),
+(B[m[32m+                start_time: now.get(11..16).unwrap_or_default().to_string(),
+(B[m[32m+                narrative: prompts_block(),
+(B[m[32m+                ..CaseNoteDraftInput::default()
+(B[m[32m+            }
+(B[m[32m+        });
+(B[m     let initial_status = match &initial {
+         Some(detail) => SaveStatus::Saved(saved_label(&detail.updated_at)),
+         None => SaveStatus::NotSaved,
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1479:
+     let saver = NoteSaver {
+         chain: StoredValue::new(Arc::new(Mutex::new(SaveChain {
+             note_id: initial.as_ref().map(|detail| detail.id.clone()),
+[31m-            version: initial.as_ref().map(|detail| detail.version.clone()).unwrap_or_default(),
+(B[m[32m+            version: initial
+(B[m[32m+                .as_ref()
+(B[m[32m+                .map(|detail| detail.version.clone())
+(B[m[32m+                .unwrap_or_default(),
+(B[m             ..SaveChain::default()
+         }))),
+         case_id: case_sv,
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1678:
+     };
+ 
+     let open_attestation = move |_| {
+[31m-        let known_ids = assignees_loaded
+(B[m[31m-            .get_untracked()
+(B[m[31m-            .then(|| assignees.with_untracked(|all| all.iter().map(|a| a.id.clone()).collect::<Vec<_>>()));
+(B[m[31m-        let (_, found) = draft.with_untracked(|d| d.finalization_errors(&now_stamp(), known_ids.as_deref()));
+(B[m[32m+        let known_ids = assignees_loaded.get_untracked().then(|| {
+(B[m[32m+            assignees.with_untracked(|all| all.iter().map(|a| a.id.clone()).collect::<Vec<_>>())
+(B[m[32m+        });
+(B[m[32m+        let (_, found) =
+(B[m[32m+            draft.with_untracked(|d| d.finalization_errors(&now_stamp(), known_ids.as_deref()));
+(B[m         if found.is_empty() {
+             errors.set(Vec::new());
+             attest_open.set(true);
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:1751:
+                         saver.dirty.set(false);
+                         on_finalized.run(*detail);
+                     }
+[31m-                    Ok(FinalizeOutcome::Invalid { errors: found, version, saved }) => {
+(B[m[32m+                    Ok(FinalizeOutcome::Invalid {
+(B[m[32m+                        errors: found,
+(B[m[32m+                        version,
+(B[m[32m+                        saved,
+(B[m[32m+                    }) => {
+(B[m                         saver.set_version(version);
+                         if saved {
+                             if saver.generation.get_untracked() == started_at {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2326:
+     let joined = labels
+         .iter()
+         .enumerate()
+[31m-        .map(|(i, label)| if i == 0 { label.to_string() } else { label.to_lowercase() })
+(B[m[32m+        .map(|(i, label)| {
+(B[m[32m+            if i == 0 {
+(B[m[32m+                label.to_string()
+(B[m[32m+            } else {
+(B[m[32m+                label.to_lowercase()
+(B[m[32m+            }
+(B[m[32m+        })
+(B[m         .collect::<Vec<_>>()
+         .join(", ");
+     if joined.is_empty() {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2344:
+     let mut out = if draft.start_time.is_empty() {
+         day
+     } else {
+[31m-        format!("{day}, {}", clock_label(&format!("{} {}", draft.activity_date, draft.start_time)))
+(B[m[32m+        format!(
+(B[m[32m+            "{day}, {}",
+(B[m[32m+            clock_label(&format!("{} {}", draft.activity_date, draft.start_time))
+(B[m[32m+        )
+(B[m     };
+     if let Some(minutes) = total_minutes
+         .or(draft.total_minutes)
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2411:
+     let participants = sentence_list(draft.participants.iter().map(|p| p.label()).collect());
+     let purposes = sentence_list(draft.service_areas.iter().map(|a| a.label()).collect());
+     let pill = match detail.state {
+[31m-        CaseNoteState::Finalized => view! { <StatusPill label="Finalized" tone=Tone::Green icon_kind=Icon::Check /> }.into_any(),
+(B[m[32m+        CaseNoteState::Finalized => {
+(B[m[32m+            view! { <StatusPill label="Finalized" tone=Tone::Green icon_kind=Icon::Check /> }
+(B[m[32m+                .into_any()
+(B[m[32m+        }
+(B[m         other => view! { <StatusPill label=other.label() tone=Tone::Sand /> }.into_any(),
+     };
+     let late = (!draft.delayed_entry_reason.is_empty()).then(|| draft.delayed_entry_reason.clone());
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2418:
+     let follow_ups = draft.follow_ups.clone();
+     let has_follow_ups = !hide_follow_ups && !follow_ups.is_empty();
+[31m-    let mut byline = format!("By {} · Entered {}.", detail.author, date_long(&detail.created_at));
+(B[m[32m+    let mut byline = format!(
+(B[m[32m+        "By {} · Entered {}.",
+(B[m[32m+        detail.author,
+(B[m[32m+        date_long(&detail.created_at)
+(B[m[32m+    );
+(B[m     if detail.state == CaseNoteState::Finalized {
+         byline.push_str(" To correct it, add an addendum.");
+     }
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2466:
+ #[component]
+ fn NoteConfirmation(detail: CaseNoteDetail, context: CaseNoteContext) -> impl IntoView {
+     let case_href = format!("/cases?case={}", detail.case_id);
+[31m-    let plan_href = format!("{}#{CASE_PLAN_ANCHOR}", CaseTab::Overview.href(&detail.case_id));
+(B[m[32m+    let plan_href = format!(
+(B[m[32m+        "{}#{CASE_PLAN_ANCHOR}",
+(B[m[32m+        CaseTab::Overview.href(&detail.case_id)
+(B[m[32m+    );
+(B[m     let new_href = format!("/cases/{}/notes/new", detail.case_id);
+     let saved_at = clock_label(&detail.finalized_at);
+     let tasks = detail
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2616:
+                 detail.signature_name
+             ),
+             CaseNoteState::Discarded => {
+[31m-                format!("By {} · discarded {}", detail.author, short_stamp(&detail.discarded_at))
+(B[m[32m+                format!(
+(B[m[32m+                    "By {} · discarded {}",
+(B[m[32m+                    detail.author,
+(B[m[32m+                    short_stamp(&detail.discarded_at)
+(B[m[32m+                )
+(B[m             }
+             CaseNoteState::Draft => {
+[31m-                format!("By {} · last edited {}", detail.author, short_stamp(&detail.updated_at))
+(B[m[32m+                format!(
+(B[m[32m+                    "By {} · last edited {}",
+(B[m[32m+                    detail.author,
+(B[m[32m+                    short_stamp(&detail.updated_at)
+(B[m[32m+                )
+(B[m             }
+             CaseNoteState::Legacy => {
+[31m-                format!("By {} · created {}", detail.author, short_stamp(&detail.created_at))
+(B[m[32m+                format!(
+(B[m[32m+                    "By {} · created {}",
+(B[m[32m+                    detail.author,
+(B[m[32m+                    short_stamp(&detail.created_at)
+(B[m[32m+                )
+(B[m             }
+         };
+         let title = match detail.state {
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2783:
+             .map(|user| user.id)
+             .unwrap_or_default();
+         spawn_local(async move {
+[31m-            let access = case_note_access(route_case.clone()).await.unwrap_or_default();
+(B[m[32m+            let access = case_note_access(route_case.clone())
+(B[m[32m+                .await
+(B[m[32m+                .unwrap_or_default();
+(B[m             if !access.can_view {
+                 phase.set(Phase::Missing);
+                 return;
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2826:
+         scroll_to_top();
+     });
+ 
+[31m-    let body = move || match phase.get() {
+(B[m[32m+    let body = move || {
+(B[m[32m+        match phase.get() {
+(B[m         Phase::Loading => view! { <Loading label="Loading case note\u{2026}" /> }.into_any(),
+         Phase::Missing => {
+             view! { <p class="text-sm text-slate-400">"Case note not found."</p> }.into_any()
+Diff in /workspaces/mommys-heart/src/pages/case_notes.rs:2859:
+             <NoteConfirmation detail=detail context=context.get_untracked() />
+         }
+         .into_any(),
+[32m+    }
+(B[m     };
+ 
+     require_login(state, move || {
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:6:
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::components::design::{
+[31m-    icon, StatusPill, Tone, Icon, BTN, BTN_PRIMARY, ERRMSG, FIELD, HINT, INPUT, LBL,
+(B[m[32m+    icon, Icon, StatusPill, Tone, BTN, BTN_PRIMARY, ERRMSG, FIELD, HINT, INPUT, LBL,
+(B[m };
+ use crate::helpers::client_details::{
+     ClientAgreementDetails, DetailsField, FieldError, HEARD_ABOUT_OPTIONS, MAX_EMAIL_CHARS,
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:13:
+[31m-    MAX_MESSAGE_CHARS, MAX_NAME_CHARS, MAX_PHONE_CHARS, MAX_REFERRAL_DETAIL_CHARS, SERVICES_REQUESTED,
+(B[m[31m-    SUPERVISED_VISITATION, SUPERVISED_VISITATION_NOTE,
+(B[m[32m+    MAX_MESSAGE_CHARS, MAX_NAME_CHARS, MAX_PHONE_CHARS, MAX_REFERRAL_DETAIL_CHARS,
+(B[m[32m+    SERVICES_REQUESTED, SUPERVISED_VISITATION, SUPERVISED_VISITATION_NOTE,
+(B[m };
+ use crate::helpers::terms::{
+     CONSENT_CHECKBOX_LABEL, ELECTRONIC_CONSENT, ELECTRONIC_CONSENT_HEADING, ELECTRONIC_EXECUTION,
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:19:
+     TERMS_VERSION,
+ };
+ use crate::server_fns::auth::{MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH};
+[32m+use crate::server_fns::settings::org_public_phone;
+(B[m #[cfg(feature = "hydrate")]
+ use crate::server_fns::{auth, err_text};
+[31m-use crate::server_fns::settings::org_public_phone;
+(B[m 
+ #[cfg(feature = "hydrate")]
+ const ACCEPTED_KEY: &str = "case-signup-terms-accepted";
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:181:
+     {
+         event
+             .target()
+[31m-            .and_then(|target| js_sys::Reflect::get(&target, &wasm_bindgen::JsValue::from_str("open")).ok())
+(B[m[32m+            .and_then(|target| {
+(B[m[32m+                js_sys::Reflect::get(&target, &wasm_bindgen::JsValue::from_str("open")).ok()
+(B[m[32m+            })
+(B[m             .and_then(|open| open.as_bool())
+             .unwrap_or(false)
+     }
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:234:
+ pub fn ApplyChrome(#[prop(optional)] narrow: bool, children: Children) -> impl IntoView {
+     let phone = Resource::new(|| (), |_| async { org_public_phone().await.ok().flatten() });
+     provide_context(OrgPhone(phone));
+[31m-    let width = if narrow { "sm:max-w-[760px]" } else { "sm:max-w-[900px]" };
+(B[m[32m+    let width = if narrow {
+(B[m[32m+        "sm:max-w-[760px]"
+(B[m[32m+    } else {
+(B[m[32m+        "sm:max-w-[900px]"
+(B[m[32m+    };
+(B[m     view! {
+         <div class="apply-page min-h-screen bg-slate-950 text-[15.5px] leading-[1.55] text-slate-200">
+             <header class="border-b border-slate-800 bg-white">
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:390:
+                 .and_then(|value| value.as_f64())
+                 .unwrap_or(0.0)
+         };
+[31m-        metric("scrollTop") + metric("clientHeight") + SCROLL_END_SLACK_PX
+(B[m[31m-            >= metric("scrollHeight")
+(B[m[32m+        metric("scrollTop") + metric("clientHeight") + SCROLL_END_SLACK_PX >= metric("scrollHeight")
+(B[m     }
+     #[cfg(not(feature = "hydrate"))]
+     {
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:408:
+     let terms_ref = NodeRef::<leptos::html::Div>::new();
+ 
+     let check_scrolled = move || {
+[31m-        if terms_ref.get_untracked().is_some_and(|pane| is_scrolled_to_end(&pane)) {
+(B[m[32m+        if terms_ref
+(B[m[32m+            .get_untracked()
+(B[m[32m+            .is_some_and(|pane| is_scrolled_to_end(&pane))
+(B[m[32m+        {
+(B[m             read_to_end.set(true);
+         }
+     };
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:859:
+         if message.with(|text| text.trim().chars().count() > MAX_MESSAGE_CHARS) {
+             errors.push(FieldError::new(
+                 Field::Message,
+[31m-                &format!("Anything you'd like us to know: use {MAX_MESSAGE_CHARS} characters or fewer"),
+(B[m[32m+                &format!(
+(B[m[32m+                    "Anything you'd like us to know: use {MAX_MESSAGE_CHARS} characters or fewer"
+(B[m[32m+                ),
+(B[m                 &format!("Use {MAX_MESSAGE_CHARS} characters or fewer."),
+             ));
+         }
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:943:
+         }
+     };
+ 
+[31m-    let problem_count = move || {
+(B[m[31m-        errors.with(Vec::len) + usize::from(!server_error.with(String::is_empty))
+(B[m[31m-    };
+(B[m[32m+    let problem_count =
+(B[m[32m+        move || errors.with(Vec::len) + usize::from(!server_error.with(String::is_empty));
+(B[m 
+     let (legal_name, set_legal_name) = bound!(details.legal_name);
+     let (signature_name, set_signature_name) = bound!(details.signature_name);
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:958:
+     let (date_of_birth, set_date_of_birth) = bound!(details.date_of_birth);
+     let (phone, set_phone) = bound!(details.phone);
+     let (emergency_name, set_emergency_name) = bound!(details.emergency_name);
+[31m-    let (emergency_relationship, set_emergency_relationship) = bound!(details.emergency_relationship);
+(B[m[32m+    let (emergency_relationship, set_emergency_relationship) =
+(B[m[32m+        bound!(details.emergency_relationship);
+(B[m     let (emergency_phone, set_emergency_phone) = bound!(details.emergency_phone);
+     let (heard_detail, set_heard_detail) = bound!(details.heard_about_detail);
+[31m-    let password_type = move || if show_passwords.get() { "text" } else { "password" };
+(B[m[32m+    let password_type = move || {
+(B[m[32m+        if show_passwords.get() {
+(B[m[32m+            "text"
+(B[m[32m+        } else {
+(B[m[32m+            "password"
+(B[m[32m+        }
+(B[m[32m+    };
+(B[m     let services_error = error_for(Field::Details(DetailsField::Services));
+     let message_error = error_for(Field::Message);
+[31m-    let minor_filled = Signal::derive(move || details.with(ClientAgreementDetails::has_minor_section));
+(B[m[32m+    let minor_filled =
+(B[m[32m+        Signal::derive(move || details.with(ClientAgreementDetails::has_minor_section));
+(B[m 
+     let toggle_service = move |service: &'static str, on: bool| {
+         details.update(|d| {
+Diff in /workspaces/mommys-heart/src/pages/case_signup.rs:1453:
+ pub fn CaseSignupSentPage() -> impl IntoView {
+     let receipt = RwSignal::new(None::<SentReceipt>);
+     Effect::new(move |_| receipt.set(take_sent()));
+[31m-    let email = move || receipt.with(|r| r.as_ref().map(|r| r.email.clone()).filter(|e| !e.is_empty()));
+(B[m[31m-    let sent_at = move || receipt.with(|r| r.as_ref().map(|r| r.sent_at.clone()).filter(|s| !s.is_empty()));
+(B[m[32m+    let email = move || {
+(B[m[32m+        receipt.with(|r| {
+(B[m[32m+            r.as_ref()
+(B[m[32m+                .map(|r| r.email.clone())
+(B[m[32m+                .filter(|e| !e.is_empty())
+(B[m[32m+        })
+(B[m[32m+    };
+(B[m[32m+    let sent_at = move || {
+(B[m[32m+        receipt.with(|r| {
+(B[m[32m+            r.as_ref()
+(B[m[32m+                .map(|r| r.sent_at.clone())
+(B[m[32m+                .filter(|s| !s.is_empty())
+(B[m[32m+        })
+(B[m[32m+    };
+(B[m 
+     view! {
+         <ApplyChrome narrow=true>
+Diff in /workspaces/mommys-heart/src/pages/cases.rs:8:
+ use crate::components::admin_cases::{short_date, CaseRequestReview};
+ use crate::components::case_number::CaseNumber;
+ use crate::components::case_overview::CaseOverview;
+[31m-use crate::components::service_agreement::ServiceAgreementSigned;
+(B[m use crate::components::case_questionnaires::{intake_status, CaseIntakeTaskSummary};
+ use crate::components::case_tabs::{CaseTab, CaseTabBar};
+ use crate::components::change_log::ChangeLog;
+Diff in /workspaces/mommys-heart/src/pages/cases.rs:19:
+ use crate::components::legal_memos::LegalTab;
+ use crate::components::loading::Loading;
+ use crate::components::profile_link::ProfileLink;
+[32m+use crate::components::service_agreement::ServiceAgreementSigned;
+(B[m use crate::helpers::format::{access_label, encode_query, human_size};
+ use crate::helpers::new_case_fields::ADDITIONAL_NOTES;
+ use crate::helpers::new_case_folders::STRATEGY_NOTES;
+Diff in /workspaces/mommys-heart/src/pages/cases.rs:265:
+         if attempt > MAX_ATTEMPTS {
+             return;
+         }
+[31m-        let wanted = window().location().hash().ok().is_some_and(|hash| hash == format!("#{anchor}"));
+(B[m[32m+        let wanted = window()
+(B[m[32m+            .location()
+(B[m[32m+            .hash()
+(B[m[32m+            .ok()
+(B[m[32m+            .is_some_and(|hash| hash == format!("#{anchor}"));
+(B[m         match document().get_element_by_id(anchor).filter(|_| wanted) {
+             Some(element) => {
+                 const HEADER_CLEARANCE: f64 = 96.0;
+Diff in /workspaces/mommys-heart/src/pages/contact_categories.rs:139:
+             .collect::<Vec<_>>()
+     };
+ 
+[31m-    let run = move |work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<ContactCategory>, ServerFnError>>>>| {
+(B[m[32m+    let run = move |work: std::pin::Pin<
+(B[m[32m+        Box<dyn std::future::Future<Output = Result<Vec<ContactCategory>, ServerFnError>>>,
+(B[m[32m+    >| {
+(B[m         busy.set(true);
+         error.set(String::new());
+         notice.set(String::new());
+Diff in /workspaces/mommys-heart/src/pages/contact_categories.rs:184:
+                     // The server counts what it actually inserted: names that
+                     // already existed are skipped, and saying so avoids
+                     // claiming additions that did not happen.
+[31m-                    let mut message =
+(B[m[31m-                        format!("Added {}.", plural(result.added, "subcategory", "subcategories"));
+(B[m[32m+                    let mut message = format!(
+(B[m[32m+                        "Added {}.",
+(B[m[32m+                        plural(result.added, "subcategory", "subcategories")
+(B[m[32m+                    );
+(B[m                     if result.skipped > 0 {
+                         message.push_str(&format!(
+                             " Skipped {} that already existed.",
+Diff in /workspaces/mommys-heart/src/pages/contact_categories.rs:660:
+         None => String::new(),
+     };
+     let set_trigger = move |raw: String| {
+[31m-        let trigger = raw
+(B[m[31m-            .split_once(':')
+(B[m[31m-            .and_then(|(kind, value)| match kind {
+(B[m[31m-                "type" => Some(RuleTrigger::ContactType(value.to_string())),
+(B[m[31m-                "cat" => Some(RuleTrigger::Category(value.to_string())),
+(B[m[31m-                _ => None,
+(B[m[31m-            });
+(B[m[32m+        let trigger = raw.split_once(':').and_then(|(kind, value)| match kind {
+(B[m[32m+            "type" => Some(RuleTrigger::ContactType(value.to_string())),
+(B[m[32m+            "cat" => Some(RuleTrigger::Category(value.to_string())),
+(B[m[32m+            _ => None,
+(B[m[32m+        });
+(B[m         draft.update(|draft| draft.trigger = trigger);
+     };
+ 
+Diff in /workspaces/mommys-heart/src/pages/contact_mail.rs:754:
+         }
+     });
+     // Escape closes from anywhere; Tab stays on OK, the dialog's only control.
+[31m-    let keys = window_event_listener(leptos::ev::keydown, move |event| match event.key().as_str() {
+(B[m[31m-        "Escape" => on_close.run(()),
+(B[m[31m-        "Tab" => {
+(B[m[31m-            event.prevent_default();
+(B[m[31m-            if let Some(button) = ok_ref.get_untracked() {
+(B[m[31m-                let _ = button.focus();
+(B[m[32m+    let keys = window_event_listener(leptos::ev::keydown, move |event| {
+(B[m[32m+        match event.key().as_str() {
+(B[m[32m+            "Escape" => on_close.run(()),
+(B[m[32m+            "Tab" => {
+(B[m[32m+                event.prevent_default();
+(B[m[32m+                if let Some(button) = ok_ref.get_untracked() {
+(B[m[32m+                    let _ = button.focus();
+(B[m[32m+                }
+(B[m             }
+[32m+            _ => {}
+(B[m         }
+[31m-        _ => {}
+(B[m     });
+     on_cleanup(move || {
+         keys.remove();
+Diff in /workspaces/mommys-heart/src/pages/contact_mail.rs:769:
+[31m-        if let Some(Ok(element)) = previous_focus.try_with_value(|p| {
+(B[m[31m-            p.clone().map(leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::HtmlElement>)
+(B[m[31m-        }).flatten() {
+(B[m[32m+        if let Some(Ok(element)) = previous_focus
+(B[m[32m+            .try_with_value(|p| {
+(B[m[32m+                p.clone()
+(B[m[32m+                    .map(leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::HtmlElement>)
+(B[m[32m+            })
+(B[m[32m+            .flatten()
+(B[m[32m+        {
+(B[m             let _ = element.focus();
+         }
+     });
+Diff in /workspaces/mommys-heart/src/pages/contacts.rs:16:
+ use crate::components::property_rows::{PropertyRow, PropertyRowsEditor};
+ use crate::pages::people::ContactDetail;
+ use crate::server_fns::contact_directory::{
+[31m-    add_contact_communication, get_contact, list_contact_categories,
+(B[m[31m-    save_contact, search_contacts, set_contact_categories, CommunicationKind, Contact,
+(B[m[31m-    ContactCategory, ContactDetails, ContactInput,
+(B[m[32m+    add_contact_communication, get_contact, list_contact_categories, save_contact, search_contacts,
+(B[m[32m+    set_contact_categories, CommunicationKind, Contact, ContactCategory, ContactDetails,
+(B[m[32m+    ContactInput,
+(B[m };
+ use crate::server_fns::contact_rules::{contact_rule_guidance, RuleGuidance};
+ use crate::server_fns::contacts::{ContactType, MAX_TYPES};
+Diff in /workspaces/mommys-heart/src/pages/contacts.rs:741:
+         let categories = RwSignal::new(Vec::<ContactCategory>::new());
+         let draft = RwSignal::new(ContactDraft::default());
+         let saving = RwSignal::new(false);
+[31m-            let error = RwSignal::new(String::new());
+(B[m[32m+        let error = RwSignal::new(String::new());
+(B[m         let next_id = RwSignal::new(0usize);
+         // Seeded with the code-owned defaults; the editor adds a rule's fields
+         // as soon as a trigger is ticked.
+Diff in /workspaces/mommys-heart/src/pages/crm_import.rs:94:
+             .filter(|column| column.match_kind.needs_review() && !column.target.is_ignored())
+             .count() as i64
+     });
+[31m-    let known_properties =
+(B[m[31m-        Signal::derive(move || preview.get().map(|p| p.known_properties).unwrap_or_default());
+(B[m[32m+    let known_properties = Signal::derive(move || {
+(B[m[32m+        preview
+(B[m[32m+            .get()
+(B[m[32m+            .map(|p| p.known_properties)
+(B[m[32m+            .unwrap_or_default()
+(B[m[32m+    });
+(B[m     // Hoisted: a `>` inside the `view!` macro is parsed as a tag close.
+     let has_review_work = Signal::derive(move || review_count.get() > 0);
+ 
+Diff in /workspaces/mommys-heart/src/pages/crm_import.rs:114:
+     };
+     Effect::new(move |_| {
+         refresh_task();
+[31m-        if let Ok(handle) = set_interval_with_handle(refresh_task, std::time::Duration::from_secs(2))
+(B[m[32m+        if let Ok(handle) =
+(B[m[32m+            set_interval_with_handle(refresh_task, std::time::Duration::from_secs(2))
+(B[m         {
+             on_cleanup(move || handle.clear());
+         }
+Diff in /workspaces/mommys-heart/src/pages/crm_import.rs:254:
+         if !current_plan.new_properties.is_empty() {
+             message.push_str(&format!(
+                 "\n\nThis creates {} that {noun} do not have yet:\n{}",
+[31m-                plural(current_plan.new_properties.len() as i64, "property", "properties"),
+(B[m[32m+                plural(
+(B[m[32m+                    current_plan.new_properties.len() as i64,
+(B[m[32m+                    "property",
+(B[m[32m+                    "properties"
+(B[m[32m+                ),
+(B[m                 current_plan
+                     .new_properties
+                     .iter()
+Diff in /workspaces/mommys-heart/src/pages/crm_import.rs:303:
+             match start_import_task(current.upload_id, chosen, mapping, chosen_policy).await {
+                 Ok(started) => {
+                     task.set(Some(started));
+[31m-                    notice.set(
+(B[m[31m-                        "Import started. This page updates as it runs.".to_string(),
+(B[m[31m-                    );
+(B[m[32m+                    notice.set("Import started. This page updates as it runs.".to_string());
+(B[m                     // The staged upload is consumed by starting; a second run
+                     // needs the file again.
+                     preview.set(None);
+Diff in /workspaces/mommys-heart/src/pages/intake_preview.rs:150:
+     }
+ }
+ 
+[31m-fn question_view(question: &'static QuestionnaireQuestion, labels: &BTreeMap<&str, &str>) -> impl IntoView {
+(B[m[32m+fn question_view(
+(B[m[32m+    question: &'static QuestionnaireQuestion,
+(B[m[32m+    labels: &BTreeMap<&str, &str>,
+(B[m[32m+) -> impl IntoView {
+(B[m     let shown = describe(&question.show_when, labels);
+     view! {
+         <li class="text-sm">
+Diff in /workspaces/mommys-heart/src/pages/intake_preview.rs:185:
+ 
+ /// A condition in words, or `None` when the question is always shown.
+ fn describe(when: &ShowWhen, labels: &BTreeMap<&str, &str>) -> Option<String> {
+[31m-    let name = |key: &str| format!("\u{201c}{}\u{201d}", labels.get(key).copied().unwrap_or(key));
+(B[m[32m+    let name = |key: &str| {
+(B[m[32m+        format!(
+(B[m[32m+            "\u{201c}{}\u{201d}",
+(B[m[32m+            labels.get(key).copied().unwrap_or(key)
+(B[m[32m+        )
+(B[m[32m+    };
+(B[m     let choices = |values: &[&str]| match values {
+         [one] => one.to_string(),
+         [a, b] => format!("{a} or {b}"),
+Diff in /workspaces/mommys-heart/src/pages/intake_preview.rs:193:
+     };
+     match when {
+         ShowWhen::Always => None,
+[31m-        ShowWhen::AnswerIs { key, values } => Some(format!("{} is {}", name(*key), choices(*values))),
+(B[m[32m+        ShowWhen::AnswerIs { key, values } => {
+(B[m[32m+            Some(format!("{} is {}", name(*key), choices(*values)))
+(B[m[32m+        }
+(B[m         ShowWhen::AnswerIncludes { key, values } => {
+             Some(format!("{} includes {}", name(*key), choices(*values)))
+         }
+Diff in /workspaces/mommys-heart/src/pages/intake_preview.rs:212:
+     match input {
+         QuestionnaireInput::Select(options) => format!("Pick one: {}", options.join(" \u{00b7} ")),
+         QuestionnaireInput::SelectOther(options) => {
+[31m-            format!("Pick one (Other lets you type): {}", options.join(" \u{00b7} "))
+(B[m[32m+            format!(
+(B[m[32m+                "Pick one (Other lets you type): {}",
+(B[m[32m+                options.join(" \u{00b7} ")
+(B[m[32m+            )
+(B[m         }
+[31m-        QuestionnaireInput::MultiSelect(options) => format!("Pick any: {}", options.join(" \u{00b7} ")),
+(B[m[32m+        QuestionnaireInput::MultiSelect(options) => {
+(B[m[32m+            format!("Pick any: {}", options.join(" \u{00b7} "))
+(B[m[32m+        }
+(B[m         QuestionnaireInput::Text => "Short text".into(),
+         QuestionnaireInput::TextArea => "Long text".into(),
+         QuestionnaireInput::Date => "Date".into(),
+Diff in /workspaces/mommys-heart/src/pages/volunteer_setup.rs:56:
+     });
+ 
+     let submit = move || {
+[31m-            if submitting.get_untracked() {
+(B[m[31m-                return;
+(B[m[31m-            }
+(B[m[31m-            let (password, confirmation) =
+(B[m[31m-                (password.get_untracked(), confirmation.get_untracked());
+(B[m[31m-            if password != confirmation {
+(B[m[31m-                error.set("The passwords do not match.".to_string());
+(B[m[31m-                return;
+(B[m[31m-            }
+(B[m[31m-            submitting.set(true);
+(B[m[31m-            error.set(String::new());
+(B[m[31m-            let navigate = navigate.get_value();
+(B[m[31m-            let token = token.get_untracked();
+(B[m[31m-            spawn_local(async move {
+(B[m[31m-                match complete_volunteer_setup(token, password, confirmation).await {
+(B[m[31m-                    Ok(user) => {
+(B[m[31m-                        // Signed in by the same call, so the app chrome is
+(B[m[31m-                        // correct the moment we land.
+(B[m[31m-                        state.current_user_summary.set(Some(user.into()));
+(B[m[31m-                        state.refresh_badges();
+(B[m[31m-                        navigate("/cases", Default::default());
+(B[m[31m-                    }
+(B[m[31m-                    Err(e) => {
+(B[m[31m-                        error.set(err_text(e));
+(B[m[31m-                        submitting.set(false);
+(B[m[31m-                    }
+(B[m[32m+        if submitting.get_untracked() {
+(B[m[32m+            return;
+(B[m[32m+        }
+(B[m[32m+        let (password, confirmation) = (password.get_untracked(), confirmation.get_untracked());
+(B[m[32m+        if password != confirmation {
+(B[m[32m+            error.set("The passwords do not match.".to_string());
+(B[m[32m+            return;
+(B[m[32m+        }
+(B[m[32m+        submitting.set(true);
+(B[m[32m+        error.set(String::new());
+(B[m[32m+        let navigate = navigate.get_value();
+(B[m[32m+        let token = token.get_untracked();
+(B[m[32m+        spawn_local(async move {
+(B[m[32m+            match complete_volunteer_setup(token, password, confirmation).await {
+(B[m[32m+                Ok(user) => {
+(B[m[32m+                    // Signed in by the same call, so the app chrome is
+(B[m[32m+                    // correct the moment we land.
+(B[m[32m+                    state.current_user_summary.set(Some(user.into()));
+(B[m[32m+                    state.refresh_badges();
+(B[m[32m+                    navigate("/cases", Default::default());
+(B[m                 }
+[31m-            });
+(B[m[32m+                Err(e) => {
+(B[m[32m+                    error.set(err_text(e));
+(B[m[32m+                    submitting.set(false);
+(B[m[32m+                }
+(B[m[32m+            }
+(B[m[32m+        });
+(B[m     };
+ 
+     let input_class = "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40";
+Diff in /workspaces/mommys-heart/src/server/case_note_records/docx.rs:25:
+ /// two notes share a date and an author.
+ pub fn file_name(detail: &CaseNoteDetail) -> String {
+     let date = if detail.draft.activity_date.is_empty() {
+[31m-        detail
+(B[m[31m-            .created_at
+(B[m[31m-            .get(0..10)
+(B[m[31m-            .unwrap_or_default()
+(B[m[31m-            .to_string()
+(B[m[32m+        detail.created_at.get(0..10).unwrap_or_default().to_string()
+(B[m     } else {
+         detail.draft.activity_date.clone()
+     };
+Diff in /workspaces/mommys-heart/src/server/case_note_records/docx.rs:68:
+         "State".into(),
+         detail.state.label().to_string(),
+     ));
+[31m-    out.push(Block::Field("Audience".into(), detail.audience.label().to_string()));
+(B[m[32m+    out.push(Block::Field(
+(B[m[32m+        "Audience".into(),
+(B[m[32m+        detail.audience.label().to_string(),
+(B[m[32m+    ));
+(B[m     out.push(Block::Field("Author".into(), role_line(detail)));
+[31m-    out.push(Block::Field("Created".into(), readable_stamp(&detail.created_at)));
+(B[m[32m+    out.push(Block::Field(
+(B[m[32m+        "Created".into(),
+(B[m[32m+        readable_stamp(&detail.created_at),
+(B[m[32m+    ));
+(B[m     if !detail.finalized_at.is_empty() {
+[31m-        out.push(Block::Field("Finalized".into(), readable_stamp(&detail.finalized_at)));
+(B[m[32m+        out.push(Block::Field(
+(B[m[32m+            "Finalized".into(),
+(B[m[32m+            readable_stamp(&detail.finalized_at),
+(B[m[32m+        ));
+(B[m     }
+     if !detail.signature_name.is_empty() {
+         out.push(Block::Field(
+Diff in /workspaces/mommys-heart/src/server/case_note_records/docx.rs:119:
+         "Total time".into(),
+         duration_label(detail.total_minutes),
+     ));
+[31m-    out.push(Block::Field("Location".into(), placeholder(&draft.location)));
+(B[m[32m+    out.push(Block::Field(
+(B[m[32m+        "Location".into(),
+(B[m[32m+        placeholder(&draft.location),
+(B[m[32m+    ));
+(B[m     if !draft.delayed_entry_reason.is_empty() {
+         out.push(Block::Field(
+             "Reason for delayed entry".into(),
+Diff in /workspaces/mommys-heart/src/server/case_note_records/docx.rs:237:
+         )));
+         out.push(Block::Field(
+             "Signed".into(),
+[31m-            format!("{} by {}", readable_stamp(&addendum.signed_at), addendum.author),
+(B[m[32m+            format!(
+(B[m[32m+                "{} by {}",
+(B[m[32m+                readable_stamp(&addendum.signed_at),
+(B[m[32m+                addendum.author
+(B[m[32m+            ),
+(B[m         ));
+         out.push(Block::Field("Reason".into(), placeholder(&addendum.reason)));
+         out.push(Block::Field(
+Diff in /workspaces/mommys-heart/src/server/case_note_records/docx.rs:360:
+         _ => "Not calculated".to_string(),
+     }
+ }
+[31m-
+(B[m 
+Diff in /workspaces/mommys-heart/src/server/client_agreement_pdf.rs:17:
+ 
+ /// Render the agreement in `record` as PDF bytes.
+ pub fn render(record: &ClientAgreementRecord) -> Vec<u8> {
+[31m-    let generated_at = chrono::Local::now()
+(B[m[31m-        .format("%m-%d-%Y %I:%M %p")
+(B[m[31m-        .to_string();
+(B[m[32m+    let generated_at = chrono::Local::now().format("%m-%d-%Y %I:%M %p").to_string();
+(B[m     let current_wording = record.terms_version == TERMS_VERSION;
+     let mut layout = Layout::new();
+ 
+Diff in /workspaces/mommys-heart/src/server/client_agreement_pdf.rs:70:
+         layout.paragraph(ELECTRONIC_CONSENT, BODY_SIZE, false, 0.0);
+         layout.gap(3.0);
+         // The marker shows the box the signer actually ticked.
+[31m-        let marker = if record.electronic_consent { "[X]" } else { "[ ]" };
+(B[m[32m+        let marker = if record.electronic_consent {
+(B[m[32m+            "[X]"
+(B[m[32m+        } else {
+(B[m[32m+            "[ ]"
+(B[m[32m+        };
+(B[m         layout.paragraph(
+             &format!("{marker} {CONSENT_CHECKBOX_LABEL}"),
+             BODY_SIZE,
+Diff in /workspaces/mommys-heart/src/server/client_agreement_pdf.rs:113:
+     if signed_for_minor {
+         layout.field("Minor", &record.minor_name);
+         layout.field("Signed by parent or legal guardian", &record.guardian_name);
+[31m-        layout.field("Guardian\u{2019}s relationship", &record.guardian_relationship);
+(B[m[32m+        layout.field(
+(B[m[32m+            "Guardian\u{2019}s relationship",
+(B[m[32m+            &record.guardian_relationship,
+(B[m[32m+        );
+(B[m         layout.field("Guardian\u{2019}s email", &record.guardian_email);
+     }
+     let signature = if signed_for_minor && !record.guardian_signature.trim().is_empty() {
+Diff in /workspaces/mommys-heart/src/server/client_agreement_pdf.rs:123:
+     };
+     layout.gap(4.0);
+     layout.line(
+[31m-        if signature.is_empty() { "Not provided" } else { signature },
+(B[m[32m+        if signature.is_empty() {
+(B[m[32m+            "Not provided"
+(B[m[32m+        } else {
+(B[m[32m+            signature
+(B[m[32m+        },
+(B[m         13.0,
+         false,
+         0.0,
+Diff in /workspaces/mommys-heart/src/server/crm_import.rs:52:
+     creator_name: &str,
+ ) -> Result<ImportTask, String> {
+     service()
+[31m-        .start(upload_id, subject, columns, policy, creator_id, creator_name)
+(B[m[32m+        .start(
+(B[m[32m+            upload_id,
+(B[m[32m+            subject,
+(B[m[32m+            columns,
+(B[m[32m+            policy,
+(B[m[32m+            creator_id,
+(B[m[32m+            creator_name,
+(B[m[32m+        )
+(B[m         .await
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server/crm_import.rs:117:
+             mapping,
+             policy,
+             categories,
+[31m-        } = repository::start_task(upload_id, subject, columns, policy, creator_id, creator_name)
+(B[m[31m-            .await
+(B[m[31m-            .map_err(|error| match error {
+(B[m[31m-                // `Protocol` is how the repository reports a refusal meant for
+(B[m[31m-                // the user; anything else is a genuine database fault.
+(B[m[31m-                sqlx::Error::Protocol(message) => message,
+(B[m[31m-                other => other.to_string(),
+(B[m[31m-            })?;
+(B[m[32m+        } = repository::start_task(
+(B[m[32m+            upload_id,
+(B[m[32m+            subject,
+(B[m[32m+            columns,
+(B[m[32m+            policy,
+(B[m[32m+            creator_id,
+(B[m[32m+            creator_name,
+(B[m[32m+        )
+(B[m[32m+        .await
+(B[m[32m+        .map_err(|error| match error {
+(B[m[32m+            // `Protocol` is how the repository reports a refusal meant for
+(B[m[32m+            // the user; anything else is a genuine database fault.
+(B[m[32m+            sqlx::Error::Protocol(message) => message,
+(B[m[32m+            other => other.to_string(),
+(B[m[32m+        })?;
+(B[m 
+         let public = record.to_public();
+         let task = Arc::new(Mutex::new(record));
+Diff in /workspaces/mommys-heart/src/server/crm_import.rs:208:
+ 
+         let position = index as i32 + 1;
+         let label = repository::row_label(subject, &mapping, row);
+[31m-        let outcome =
+(B[m[31m-            repository::import_row(
+(B[m[31m-                subject,
+(B[m[31m-                &mapping,
+(B[m[31m-                &policy,
+(B[m[31m-                &categories,
+(B[m[31m-                row,
+(B[m[31m-                &actor_id,
+(B[m[31m-                &actor,
+(B[m[31m-            )
+(B[m[31m-            .await;
+(B[m[32m+        let outcome = repository::import_row(
+(B[m[32m+            subject,
+(B[m[32m+            &mapping,
+(B[m[32m+            &policy,
+(B[m[32m+            &categories,
+(B[m[32m+            row,
+(B[m[32m+            &actor_id,
+(B[m[32m+            &actor,
+(B[m[32m+        )
+(B[m[32m+        .await;
+(B[m 
+         {
+             let mut task = task.lock().await;
+Diff in /workspaces/mommys-heart/src/server/db/bulk_properties.rs:15:
+     BulkPropertyCandidate, BulkPropertyEdit, BulkPropertyFilters, BulkPropertyOutcome,
+     BulkPropertyPreview, BulkPropertySelection, PropertyKeyOption, PropertyRef,
+ };
+[31m-use crate::server_fns::property_filters::PropertySubject;
+(B[m use crate::server_fns::contact_properties::MAX_PROPERTIES;
+ use crate::server_fns::contacts::ContactType;
+ use crate::server_fns::organizations::OrganizationKind;
+Diff in /workspaces/mommys-heart/src/server/db/bulk_properties.rs:22:
+ use crate::server_fns::pagination::Page;
+[32m+use crate::server_fns::property_filters::PropertySubject;
+(B[m 
+ /// Everything that differs between the two subjects.
+ struct SubjectTables {
+Diff in /workspaces/mommys-heart/src/server/db/bulk_properties.rs:559:
+ /// The `(section, name)` pairs the picker offers: everything already in use for
+ /// this subject, plus the code-owned defaults so a fresh database still suggests
+ /// the standard fields.
+[31m-pub async fn key_options(
+(B[m[31m-    subject: PropertySubject,
+(B[m[31m-) -> Result<Vec<PropertyKeyOption>, sqlx::Error> {
+(B[m[32m+pub async fn key_options(subject: PropertySubject) -> Result<Vec<PropertyKeyOption>, sqlx::Error> {
+(B[m     let t = tables(subject);
+     let rows = sqlx::query_as::<_, (String, String, i64)>(&format!(
+         "SELECT btrim(section) AS section, btrim(key) AS key, count(DISTINCT {owner}) AS usage_count
+Diff in /workspaces/mommys-heart/src/server/db/case_contacts.rs:432:
+             first_name: value("First name"),
+             last_name: value("Last name"),
+             preferred_name: value("Preferred name"),
+[31m-            email: if email_unsafe { String::new() } else { value("Email") },
+(B[m[31m-            phone: if phone_unsafe { String::new() } else { value("Phone") },
+(B[m[32m+            email: if email_unsafe {
+(B[m[32m+                String::new()
+(B[m[32m+            } else {
+(B[m[32m+                value("Email")
+(B[m[32m+            },
+(B[m[32m+            phone: if phone_unsafe {
+(B[m[32m+                String::new()
+(B[m[32m+            } else {
+(B[m[32m+                value("Phone")
+(B[m[32m+            },
+(B[m             address,
+[31m-            address_kind: if confidential { "safe_address" } else { "address" },
+(B[m[32m+            address_kind: if confidential {
+(B[m[32m+                "safe_address"
+(B[m[32m+            } else {
+(B[m[32m+                "address"
+(B[m[32m+            },
+(B[m             withheld,
+             email_unsafe,
+         }
+Diff in /workspaces/mommys-heart/src/server/db/case_contacts.rs:640:
+ ) -> Result<(), sqlx::Error> {
+     for (column, value, kinds) in &intake.withheld {
+         // A confidential address gives way to the safe mailing address, if any.
+[31m-        let replacement = if *column == "address" { intake.address.as_str() } else { "" };
+(B[m[32m+        let replacement = if *column == "address" {
+(B[m[32m+            intake.address.as_str()
+(B[m[32m+        } else {
+(B[m[32m+            ""
+(B[m[32m+        };
+(B[m         let removed = sqlx::query(&format!(
+             "UPDATE contacts c SET {column} = $3, updated_at = now()
+              WHERE c.id = $1
+Diff in /workspaces/mommys-heart/src/server/db/case_contacts.rs:656:
+         .bind(contact_id)
+         .bind(value)
+         .bind(replacement)
+[31m-        .bind(kinds.iter().map(|kind| kind.to_string()).collect::<Vec<_>>())
+(B[m[32m+        .bind(
+(B[m[32m+            kinds
+(B[m[32m+                .iter()
+(B[m[32m+                .map(|kind| kind.to_string())
+(B[m[32m+                .collect::<Vec<_>>(),
+(B[m[32m+        )
+(B[m         .execute(&mut **tx)
+         .await?
+         .rows_affected();
+Diff in /workspaces/mommys-heart/src/server/db/case_documents.rs:224:
+ /// exactly as they were, so the cases to re-sync have to be read from what was
+ /// actually granted.
+ pub async fn case_ids_granted_to(user_id: &str) -> Result<Vec<String>, sqlx::Error> {
+[31m-    sqlx::query_scalar(
+(B[m[31m-        "SELECT DISTINCT case_id FROM case_document_permissions WHERE user_id = $1",
+(B[m[31m-    )
+(B[m[31m-    .bind(user_id)
+(B[m[31m-    .fetch_all(pool())
+(B[m[31m-    .await
+(B[m[32m+    sqlx::query_scalar("SELECT DISTINCT case_id FROM case_document_permissions WHERE user_id = $1")
+(B[m[32m+        .bind(user_id)
+(B[m[32m+        .fetch_all(pool())
+(B[m[32m+        .await
+(B[m }
+ 
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:8:
+ use crate::server::db::case_plan::{self, NewPlanAction, NewPlanTask};
+ use crate::server::db::{ids, now_stamp, pool};
+ use crate::server_fns::case_notes::{
+[31m-    AddendumCategory, CaseNoteAddendum, CaseNoteAddendumInput, CaseNoteAudience,
+(B[m[32m+    follow_up_field, AddendumCategory, CaseNoteAddendum, CaseNoteAddendumInput, CaseNoteAudience,
+(B[m     CaseNoteAuditAction, CaseNoteAuditEntry, CaseNoteContext, CaseNoteDetail, CaseNoteDraftInput,
+[31m-    CaseNoteFollowUp, CaseNoteValidationError, SavedDraft, DRAFT_CHANGED_ELSEWHERE,
+(B[m[31m-    follow_up_field,
+(B[m[31m-    CaseNoteInteractionType, CaseNoteListFilters, CaseNoteListItem, CaseNoteState,
+(B[m[31m-    CompletionOutcome, ContactCategory, ContactDirection, ContactStatus, InformationSource,
+(B[m[31m-    NoteParticipant, ServiceArea,
+(B[m[31m-    UrgencyLevel, ValidatedCaseNoteFinalization, NARRATIVE_PROMPTS,
+(B[m[32m+    CaseNoteFollowUp, CaseNoteInteractionType, CaseNoteListFilters, CaseNoteListItem,
+(B[m[32m+    CaseNoteState, CaseNoteValidationError, CompletionOutcome, ContactCategory, ContactDirection,
+(B[m[32m+    ContactStatus, InformationSource, NoteParticipant, SavedDraft, ServiceArea, UrgencyLevel,
+(B[m[32m+    ValidatedCaseNoteFinalization, DRAFT_CHANGED_ELSEWHERE, NARRATIVE_PROMPTS,
+(B[m };
+ use crate::server_fns::case_plan::{PlanAssignee, PlanSource};
+ use crate::server_fns::cases::{CaseNote as LegacyCaseNote, LegacyCaseNoteAddendum};
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:271:
+     audience: String,
+ }
+ 
+[31m-const DETAIL_SELECT: &str = "SELECT id, updated_at_utc::text AS version, case_id, state, audience, author_user_id, author,
+(B[m[32m+const DETAIL_SELECT: &str =
+(B[m[32m+    "SELECT id, updated_at_utc::text AS version, case_id, state, audience, author_user_id, author,
+(B[m     author_role_snapshot, created_at, updated_at, finalized_at, discarded_at,
+     signature_name, signature_signed_at, body,
+     COALESCE(activity_date::text, '') AS activity_date,
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:441:
+         return Ok(None);
+     };
+     let own = detail.author_user_id == viewer.id;
+[31m-    let admin_view =
+(B[m[31m-        include_admin_drafts && viewer.role.has_operations_admin_permissions() && !own;
+(B[m[32m+    let admin_view = include_admin_drafts && viewer.role.has_operations_admin_permissions() && !own;
+(B[m     let admin_shell = admin_view && detail.state == CaseNoteState::Draft;
+     let admin_tombstone = admin_view && detail.state == CaseNoteState::Discarded;
+     let visible = matches!(
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:493:
+             .fetch_one(&mut *tx)
+             .await?;
+     tx.commit().await?;
+[31m-    Ok(SavedDraft { id: note_id, version })
+(B[m[32m+    Ok(SavedDraft {
+(B[m[32m+        id: note_id,
+(B[m[32m+        version,
+(B[m[32m+    })
+(B[m }
+ 
+ pub async fn save_draft(
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:505:
+     let mut tx = pool().begin().await?;
+     let (_, version) = save_in(&mut tx, note_id, author, draft, expected_version).await?;
+     tx.commit().await?;
+[31m-    Ok(SavedDraft { id: note_id.to_string(), version })
+(B[m[32m+    Ok(SavedDraft {
+(B[m[32m+        id: note_id.to_string(),
+(B[m[32m+        version,
+(B[m[32m+    })
+(B[m }
+ 
+ pub enum SaveAndFinalize {
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:512:
+     Finalized(Box<CaseNoteDetail>),
+[31m-    Invalid { errors: Vec<CaseNoteValidationError>, version: String },
+(B[m[32m+    Invalid {
+(B[m[32m+        errors: Vec<CaseNoteValidationError>,
+(B[m[32m+        version: String,
+(B[m[32m+    },
+(B[m }
+ 
+ pub async fn save_and_finalize(
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:972:
+                 "This note is already finalized. To correct it, add an addendum.",
+             ))
+         }
+[31m-        Some(CaseNoteState::Discarded) => {
+(B[m[31m-            return Err(domain_error("This draft was discarded."))
+(B[m[31m-        }
+(B[m[32m+        Some(CaseNoteState::Discarded) => return Err(domain_error("This draft was discarded.")),
+(B[m         _ => return Err(domain_error("Only drafts can be changed.")),
+     }
+     if locked.author_user_id != author.id {
+Diff in /workspaces/mommys-heart/src/server/db/case_notes.rs:994:
+ ) -> Result<(), sqlx::Error> {
+     let mut input = finalization.input.clone();
+     input.total_minutes = finalization.total_minutes;
+[31m-    input.follow_ups = assigned.iter().map(|(follow_up, _)| follow_up.clone()).collect();
+(B[m[32m+    input.follow_ups = assigned
+(B[m[32m+        .iter()
+(B[m[32m+        .map(|(follow_up, _)| follow_up.clone())
+(B[m[32m+        .collect();
+(B[m     write_update(tx, note_id, &input, now).await?;
+     replace_follow_ups(tx, note_id, &input.follow_ups).await?;
+     let source_label = format!(
+Diff in /workspaces/mommys-heart/src/server/db/case_plan.rs:125:
+          WHERE u.role IN ('volunteer', 'operations_admin', 'site_admin')";
+ 
+ pub async fn assignees(case_id: &str) -> Result<Vec<PlanAssignee>, sqlx::Error> {
+[31m-    sqlx::query_as::<_, (String, String)>(
+(B[m[31m-        &format!("{ASSIGNEE_QUERY} ORDER BY u.first_name, u.last_name"),
+(B[m[31m-    )
+(B[m[32m+    sqlx::query_as::<_, (String, String)>(&format!(
+(B[m[32m+        "{ASSIGNEE_QUERY} ORDER BY u.first_name, u.last_name"
+(B[m[32m+    ))
+(B[m     .bind(case_id)
+     .fetch_all(pool())
+     .await
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:66:
+     .await?;
+     Ok(rows
+         .into_iter()
+[31m-        .map(|(section, date, actor)| QuestionnaireSubmission { section, date, actor })
+(B[m[32m+        .map(|(section, date, actor)| QuestionnaireSubmission {
+(B[m[32m+            section,
+(B[m[32m+            date,
+(B[m[32m+            actor,
+(B[m[32m+        })
+(B[m         .collect())
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:162:
+     .bind(case_id)
+     .bind(section)
+     .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+[31m-        .fetch_all(pool())
+(B[m[31m-        .await?;
+(B[m[32m+    .fetch_all(pool())
+(B[m[32m+    .await?;
+(B[m     Ok(rows
+         .into_iter()
+[31m-        .map(|(id, answers, saved_by, saved_at, restored_from)| VersionRow {
+(B[m[31m-            id,
+(B[m[31m-            answers: serde_json::from_str(&answers).unwrap_or_default(),
+(B[m[31m-            saved_by,
+(B[m[31m-            saved_at,
+(B[m[31m-            restored_from,
+(B[m[31m-        })
+(B[m[32m+        .map(
+(B[m[32m+            |(id, answers, saved_by, saved_at, restored_from)| VersionRow {
+(B[m[32m+                id,
+(B[m[32m+                answers: serde_json::from_str(&answers).unwrap_or_default(),
+(B[m[32m+                saved_by,
+(B[m[32m+                saved_at,
+(B[m[32m+                restored_from,
+(B[m[32m+            },
+(B[m[32m+        )
+(B[m         .collect())
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:189:
+     .bind(case_id)
+     .bind(version_id)
+     .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+[31m-        .fetch_optional(pool())
+(B[m[31m-        .await?;
+(B[m[31m-    Ok(row.map(|(id, section, answers, saved_by, saved_at, restored_from)| {
+(B[m[31m-        (
+(B[m[31m-            section,
+(B[m[31m-            VersionRow {
+(B[m[31m-                id,
+(B[m[31m-                answers: serde_json::from_str(&answers).unwrap_or_default(),
+(B[m[31m-                saved_by,
+(B[m[31m-                saved_at,
+(B[m[31m-                restored_from,
+(B[m[31m-            },
+(B[m[31m-        )
+(B[m[31m-    }))
+(B[m[32m+    .fetch_optional(pool())
+(B[m[32m+    .await?;
+(B[m[32m+    Ok(row.map(
+(B[m[32m+        |(id, section, answers, saved_by, saved_at, restored_from)| {
+(B[m[32m+            (
+(B[m[32m+                section,
+(B[m[32m+                VersionRow {
+(B[m[32m+                    id,
+(B[m[32m+                    answers: serde_json::from_str(&answers).unwrap_or_default(),
+(B[m[32m+                    saved_by,
+(B[m[32m+                    saved_at,
+(B[m[32m+                    restored_from,
+(B[m[32m+                },
+(B[m[32m+            )
+(B[m[32m+        },
+(B[m[32m+    ))
+(B[m }
+ 
+ #[derive(Default)]
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:484:
+         insert(&mut tx, case_id, &mut ordering, property).await?;
+     }
+     if let SectionWrite::Submit { restored_from, .. } = write {
+[31m-        record_versions_in(&mut tx, case_id, section, &current, &cleaned, actor, restored_from)
+(B[m[31m-            .await?;
+(B[m[32m+        record_versions_in(
+(B[m[32m+            &mut tx,
+(B[m[32m+            case_id,
+(B[m[32m+            section,
+(B[m[32m+            &current,
+(B[m[32m+            &cleaned,
+(B[m[32m+            actor,
+(B[m[32m+            restored_from,
+(B[m[32m+        )
+(B[m[32m+        .await?;
+(B[m     }
+     tx.commit().await?;
+ 
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:492:
+     match write {
+         SectionWrite::Submit { audit_event, .. } => {
+[31m-            audit::record(pool(), audit::Entity::Case, case_id, actor, section, "", audit_event)
+(B[m[31m-                .await?;
+(B[m[32m+            audit::record(
+(B[m[32m+                pool(),
+(B[m[32m+                audit::Entity::Case,
+(B[m[32m+                case_id,
+(B[m[32m+                actor,
+(B[m[32m+                section,
+(B[m[32m+                "",
+(B[m[32m+                audit_event,
+(B[m[32m+            )
+(B[m[32m+            .await?;
+(B[m         }
+         SectionWrite::Draft => {
+             let recently_logged: bool = sqlx::query_scalar(
+Diff in /workspaces/mommys-heart/src/server/db/client_agreements.rs:30:
+     pub email: String,
+ }
+ 
+[31m-pub async fn intake_prefill_for_case(
+(B[m[31m-    case_id: &str,
+(B[m[31m-) -> Result<Option<IntakePrefill>, sqlx::Error> {
+(B[m[32m+pub async fn intake_prefill_for_case(case_id: &str) -> Result<Option<IntakePrefill>, sqlx::Error> {
+(B[m     sqlx::query_as(
+         "SELECT u.first_name, u.last_name, COALESCE(to_char(a.date_of_birth, 'YYYY-MM-DD'), '') AS date_of_birth,
+                 a.phone, u.email
+Diff in /workspaces/mommys-heart/src/server/db/contact_directory.rs:8:
+ 
+ use std::collections::HashMap;
+ 
+[31m-use crate::server::db::{audit, contact_rules, contacts, ids, organizations, pool, property_filters};
+(B[m[32m+use crate::server::db::{
+(B[m[32m+    audit, contact_rules, contacts, ids, organizations, pool, property_filters,
+(B[m[32m+};
+(B[m use crate::server_fns::contact_directory::{
+     CommunicationKind, Contact, ContactCategory, ContactCommunication, ContactDetails, ContactInput,
+ };
+Diff in /workspaces/mommys-heart/src/server/db/contact_directory.rs:224:
+ /// Create many subcategories under one parent in a single transaction, for the
+ /// paste-a-list box. Names already present are skipped rather than failing the
+ /// whole paste, so pasting a corrected list twice is safe.
+[31m-pub async fn create_subcategories(
+(B[m[31m-    parent_id: &str,
+(B[m[31m-    names: &[String],
+(B[m[31m-) -> Result<usize, sqlx::Error> {
+(B[m[32m+pub async fn create_subcategories(parent_id: &str, names: &[String]) -> Result<usize, sqlx::Error> {
+(B[m     let mut tx = pool().begin().await?;
+     let mut next_ord: i32 = sqlx::query_scalar(
+         "SELECT COALESCE(max(ord) + 1, 0) FROM contact_categories WHERE parent_id = $1",
+Diff in /workspaces/mommys-heart/src/server/db/contact_rules.rs:352:
+                 continue;
+             }
+             let answered = properties.iter().any(|property| {
+[31m-                field.matches(&property.section, &property.key)
+(B[m[31m-                    && !property.value.trim().is_empty()
+(B[m[32m+                field.matches(&property.section, &property.key) && !property.value.trim().is_empty()
+(B[m             });
+             if !answered {
+                 missing.push(field.label());
+Diff in /workspaces/mommys-heart/src/server/db/contact_rules.rs:428:
+     actor_user_id: &str,
+     actor: &str,
+ ) -> Result<bool, sqlx::Error> {
+[31m-    let type_slugs: Vec<String> = sqlx::query_scalar("SELECT unnest(types) FROM contacts WHERE id = $1")
+(B[m[31m-        .bind(contact_id)
+(B[m[31m-        .fetch_all(pool())
+(B[m[31m-        .await?;
+(B[m[32m+    let type_slugs: Vec<String> =
+(B[m[32m+        sqlx::query_scalar("SELECT unnest(types) FROM contacts WHERE id = $1")
+(B[m[32m+            .bind(contact_id)
+(B[m[32m+            .fetch_all(pool())
+(B[m[32m+            .await?;
+(B[m     let category_ids: Vec<String> = sqlx::query_scalar(
+         "SELECT category_id FROM contact_category_assignments WHERE contact_id = $1",
+     )
+Diff in /workspaces/mommys-heart/src/server/db/contacts.rs:643:
+     previous_role: &str,
+     actor: &str,
+ ) -> Result<(), sqlx::Error> {
+[31m-    let title = sqlx::query_scalar::<_, String>(
+(B[m[31m-        "SELECT job_title FROM contacts WHERE id = $1 FOR UPDATE",
+(B[m[31m-    )
+(B[m[31m-    .bind(contact_id)
+(B[m[31m-    .fetch_optional(&mut **tx)
+(B[m[31m-    .await?;
+(B[m[32m+    let title =
+(B[m[32m+        sqlx::query_scalar::<_, String>("SELECT job_title FROM contacts WHERE id = $1 FOR UPDATE")
+(B[m[32m+            .bind(contact_id)
+(B[m[32m+            .fetch_optional(&mut **tx)
+(B[m[32m+            .await?;
+(B[m     let Some(title) = title else {
+         return Ok(());
+     };
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:167:
+ }
+ 
+ /// Load a staged upload, refusing one belonging to somebody else.
+[31m-pub async fn load_upload(
+(B[m[31m-    upload_id: &str,
+(B[m[31m-    uploaded_by: &str,
+(B[m[31m-) -> Result<StagedUpload, sqlx::Error> {
+(B[m[32m+pub async fn load_upload(upload_id: &str, uploaded_by: &str) -> Result<StagedUpload, sqlx::Error> {
+(B[m     let row = sqlx::query_as::<_, (String, String, serde_json::Value, serde_json::Value)>(
+         "SELECT subject, file_name, headers, rows FROM crm_import_uploads
+          WHERE id = $1 AND uploaded_by_id = $2",
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:180:
+     .fetch_optional(pool())
+     .await?
+     .ok_or_else(|| {
+[31m-        sqlx::Error::Protocol(
+(B[m[31m-            "That upload is no longer available. Choose the file again.".into(),
+(B[m[31m-        )
+(B[m[32m+        sqlx::Error::Protocol("That upload is no longer available. Choose the file again.".into())
+(B[m     })?;
+ 
+     let subject = PropertySubject::from_slug(&row.0)
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:385:
+             .iter()
+             .filter_map(|(index, section, key)| {
+                 let value = self.cell(row, *index).trim();
+[31m-                (!value.is_empty()).then(|| {
+(B[m[31m-                    (section.clone(), key.clone(), value.to_string())
+(B[m[31m-                })
+(B[m[32m+                (!value.is_empty()).then(|| (section.clone(), key.clone(), value.to_string()))
+(B[m             })
+             .collect()
+     }
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:462:
+ 
+ impl CategoryRef {
+     fn new(parent: Option<String>, name: String) -> Self {
+[31m-        Self { parent, name, unclear: false }
+(B[m[32m+        Self {
+(B[m[32m+            parent,
+(B[m[32m+            name,
+(B[m[32m+            unclear: false,
+(B[m[32m+        }
+(B[m     }
+ 
+     fn label(&self) -> String {
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:506:
+ 
+ /// Every category one row names, across the Categories and Subcategories columns.
+ fn category_refs(mapping: &Mapping, row: &[String]) -> Vec<CategoryRef> {
+[31m-    let mut refs: Vec<CategoryRef> =
+(B[m[31m-        category_parts(mapping.core_value(row, CoreField::Categories))
+(B[m[31m-            .map(parse_category)
+(B[m[31m-            .collect();
+(B[m[32m+    let mut refs: Vec<CategoryRef> = category_parts(mapping.core_value(row, CoreField::Categories))
+(B[m[32m+        .map(parse_category)
+(B[m[32m+        .collect();
+(B[m     // A bare subcategory goes under the row's category when it names exactly one,
+     // counting the parent of a "Parent / Child" value.
+     let mut roots: Vec<&str> = Vec::new();
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:516:
+     for item in &refs {
+         let root = item.parent.as_deref().unwrap_or(&item.name);
+[31m-        if !root.is_empty() && !roots.iter().any(|seen| category_key(seen) == category_key(root)) {
+(B[m[32m+        if !root.is_empty()
+(B[m[32m+            && !roots
+(B[m[32m+                .iter()
+(B[m[32m+                .any(|seen| category_key(seen) == category_key(root))
+(B[m[32m+        {
+(B[m             roots.push(root);
+         }
+     }
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:577:
+                 self.roots.insert(key, id);
+             }
+             Some(parent_id) => {
+[31m-                self.by_child_name.entry(key.clone()).or_default().push(id.clone());
+(B[m[32m+                self.by_child_name
+(B[m[32m+                    .entry(key.clone())
+(B[m[32m+                    .or_default()
+(B[m[32m+                    .push(id.clone());
+(B[m                 self.children.insert((parent_id, key), id);
+             }
+         }
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:606:
+                 .roots
+                 .get(&category_key(parent))
+                 .and_then(|root| self.children.get(&(root.clone(), name)))
+[31m-                .map_or(CategoryMatch::Missing, |id| CategoryMatch::Found(id.clone())),
+(B[m[32m+                .map_or(CategoryMatch::Missing, |id| {
+(B[m[32m+                    CategoryMatch::Found(id.clone())
+(B[m[32m+                }),
+(B[m             None => {
+                 // Categories from before the import win, so rows match as in the dry run.
+                 let before = |id: &&String| !self.created.contains(*id);
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:621:
+                 match children.as_slice() {
+                     [id] => CategoryMatch::Found((*id).clone()),
+                     [_, _, ..] => CategoryMatch::Ambiguous,
+[31m-                    [] => self
+(B[m[31m-                        .roots
+(B[m[31m-                        .get(&name)
+(B[m[31m-                        .map_or(CategoryMatch::Missing, |id| CategoryMatch::Found(id.clone())),
+(B[m[32m+                    [] => self.roots.get(&name).map_or(CategoryMatch::Missing, |id| {
+(B[m[32m+                        CategoryMatch::Found(id.clone())
+(B[m[32m+                    }),
+(B[m                 }
+             }
+         }
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:652:
+                 .split(',')
+                 .map(tidy)
+                 .filter(|name| !name.is_empty())
+[31m-                .map(|name| CategoryRef { name, ..item.clone() })
+(B[m[32m+                .map(|name| CategoryRef {
+(B[m[32m+                    name,
+(B[m[32m+                    ..item.clone()
+(B[m[32m+                })
+(B[m                 .collect();
+             if pieces.len() > 1 && pieces.iter().all(|piece| self.existed(piece)) {
+                 refs.extend(pieces);
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:708:
+         list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+         list.into_iter()
+             .map(|(label, count)| {
+[31m-                format!("{label} ({count} {})", if count == 1 { "row" } else { "rows" })
+(B[m[32m+                format!(
+(B[m[32m+                    "{label} ({count} {})",
+(B[m[32m+                    if count == 1 { "row" } else { "rows" }
+(B[m[32m+                )
+(B[m             })
+             .collect()
+     });
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:991:
+ fn match_key_of(subject: PropertySubject, mapping: &Mapping, row: &[String]) -> String {
+     match subject {
+         PropertySubject::Contact => mapping.core_value(row, CoreField::Email).trim().to_string(),
+[31m-        PropertySubject::Organization => {
+(B[m[31m-            mapping.core_value(row, CoreField::OrgName).trim().to_string()
+(B[m[31m-        }
+(B[m[32m+        PropertySubject::Organization => mapping
+(B[m[32m+            .core_value(row, CoreField::OrgName)
+(B[m[32m+            .trim()
+(B[m[32m+            .to_string(),
+(B[m     }
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1064:
+             let will_have_organization = policy.link_organization_by_name
+                 && !organization_name.is_empty()
+                 && (policy.create_missing_organizations
+[31m-                    || !creatable_organizations.contains(&normalize_property_part(organization_name)));
+(B[m[32m+                    || !creatable_organizations
+(B[m[32m+                        .contains(&normalize_property_part(organization_name)));
+(B[m             let input = ContactInput {
+                 first_name: mapping.core_value(row, CoreField::FirstName).to_string(),
+                 last_name: mapping.core_value(row, CoreField::LastName).to_string(),
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1071:
+[31m-                preferred_name: mapping.core_value(row, CoreField::PreferredName).to_string(),
+(B[m[32m+                preferred_name: mapping
+(B[m[32m+                    .core_value(row, CoreField::PreferredName)
+(B[m[32m+                    .to_string(),
+(B[m                 email: mapping.core_value(row, CoreField::Email).to_string(),
+                 phone: mapping.core_value(row, CoreField::Phone).to_string(),
+                 mobile: mapping.core_value(row, CoreField::Mobile).to_string(),
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1075:
+                 address: mapping.core_value(row, CoreField::Address).to_string(),
+                 job_title: mapping.core_value(row, CoreField::JobTitle).to_string(),
+                 credentials: mapping.core_value(row, CoreField::Credentials).to_string(),
+[31m-                secondary_email: mapping.core_value(row, CoreField::SecondaryEmail).to_string(),
+(B[m[32m+                secondary_email: mapping
+(B[m[32m+                    .core_value(row, CoreField::SecondaryEmail)
+(B[m[32m+                    .to_string(),
+(B[m                 organization_id: if will_have_organization {
+                     // A placeholder that only has to be non-empty for validation.
+                     "pending".to_string()
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1101:
+                 phone: mapping.core_value(row, CoreField::OrgPhone).to_string(),
+                 email: mapping.core_value(row, CoreField::OrgEmail).to_string(),
+                 address: mapping.core_value(row, CoreField::OrgAddress).to_string(),
+[31m-                description: mapping.core_value(row, CoreField::OrgDescription).to_string(),
+(B[m[32m+                description: mapping
+(B[m[32m+                    .core_value(row, CoreField::OrgDescription)
+(B[m[32m+                    .to_string(),
+(B[m             };
+             input.validate()?;
+             Ok(())
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1191:
+     let mapping =
+         Mapping::build(subject, &upload.headers, columns).map_err(sqlx::Error::Protocol)?;
+     if upload.rows.is_empty() {
+[31m-        return Err(sqlx::Error::Protocol("That file has no rows to import.".into()));
+(B[m[32m+        return Err(sqlx::Error::Protocol(
+(B[m[32m+            "That file has no rows to import.".into(),
+(B[m[32m+        ));
+(B[m     }
+ 
+     let mut categories = CategoryIndex::default();
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1486:
+     actor_user_id: &str,
+     actor: &str,
+ ) -> RowOutcome {
+[31m-    match import_row_inner(subject, mapping, policy, categories, row, actor_user_id, actor).await {
+(B[m[32m+    match import_row_inner(
+(B[m[32m+        subject,
+(B[m[32m+        mapping,
+(B[m[32m+        policy,
+(B[m[32m+        categories,
+(B[m[32m+        row,
+(B[m[32m+        actor_user_id,
+(B[m[32m+        actor,
+(B[m[32m+    )
+(B[m[32m+    .await
+(B[m[32m+    {
+(B[m         Ok(outcome) => outcome,
+         Err(error) => RowOutcome::Failed(error),
+     }
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1559:
+     let key = match_key_of(subject, mapping, row);
+     if key.trim().is_empty() {
+         return Err(match subject {
+[31m-            PropertySubject::Contact => "No email address, so this row cannot be matched or created.",
+(B[m[32m+            PropertySubject::Contact => {
+(B[m[32m+                "No email address, so this row cannot be matched or created."
+(B[m[32m+            }
+(B[m             PropertySubject::Organization => "No name, so this row cannot be matched or created.",
+         }
+         .to_string());
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1681:
+             let input = ContactInput {
+                 first_name: mapping.core_value(row, CoreField::FirstName).to_string(),
+                 last_name: mapping.core_value(row, CoreField::LastName).to_string(),
+[31m-                preferred_name: mapping.core_value(row, CoreField::PreferredName).to_string(),
+(B[m[32m+                preferred_name: mapping
+(B[m[32m+                    .core_value(row, CoreField::PreferredName)
+(B[m[32m+                    .to_string(),
+(B[m                 email: mapping.core_value(row, CoreField::Email).to_string(),
+                 phone: mapping.core_value(row, CoreField::Phone).to_string(),
+                 mobile: mapping.core_value(row, CoreField::Mobile).to_string(),
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1688:
+                 address: mapping.core_value(row, CoreField::Address).to_string(),
+                 job_title: mapping.core_value(row, CoreField::JobTitle).to_string(),
+                 credentials: mapping.core_value(row, CoreField::Credentials).to_string(),
+[31m-                secondary_email: mapping.core_value(row, CoreField::SecondaryEmail).to_string(),
+(B[m[32m+                secondary_email: mapping
+(B[m[32m+                    .core_value(row, CoreField::SecondaryEmail)
+(B[m[32m+                    .to_string(),
+(B[m                 organization_id: organization_id.clone(),
+                 types: parse_types(
+                     mapping.core_value(row, CoreField::ContactTypes),
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1850:
+             .fetch_one(&mut **tx)
+             .await
+             .map_err(|e| e.to_string())?;
+[31m-        let value =
+(B[m[31m-            crate::server_fns::contacts::clean_secondary_email(secondary_email, &primary)?;
+(B[m[32m+        let value = crate::server_fns::contacts::clean_secondary_email(secondary_email, &primary)?;
+(B[m         sqlx::query("UPDATE contacts SET secondary_email = $2 WHERE id = $1")
+             .bind(id)
+             .bind(&value)
+Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:1914:
+                 phone: mapping.core_value(row, CoreField::OrgPhone).to_string(),
+                 email: mapping.core_value(row, CoreField::OrgEmail).to_string(),
+                 address: mapping.core_value(row, CoreField::OrgAddress).to_string(),
+[31m-                description: mapping.core_value(row, CoreField::OrgDescription).to_string(),
+(B[m[32m+                description: mapping
+(B[m[32m+                    .core_value(row, CoreField::OrgDescription)
+(B[m[32m+                    .to_string(),
+(B[m             }
+             .validate()?;
+ 
+Diff in /workspaces/mommys-heart/src/server/db/deactivations.rs:35:
+         // gone, so fail loudly rather than silently reactivating as something else.
+         let previous_role = AccountRole::from_slug(&self.previous_role).ok_or_else(|| {
+             sqlx::Error::Decode(
+[31m-                format!("invalid previous account role slug: {:?}", self.previous_role).into(),
+(B[m[32m+                format!(
+(B[m[32m+                    "invalid previous account role slug: {:?}",
+(B[m[32m+                    self.previous_role
+(B[m[32m+                )
+(B[m[32m+                .into(),
+(B[m             )
+         })?;
+         Ok(AccountDeactivation {
+Diff in /workspaces/mommys-heart/src/server/db/mod.rs:14:
+ pub mod case_note_documents;
+ pub mod case_notes;
+ pub mod case_plan;
+[31m-pub mod case_record_files;
+(B[m pub mod case_properties;
+[32m+pub mod case_record_files;
+(B[m pub mod case_team;
+ pub mod cases;
+ pub mod channel_notifications;
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:90:
+ 
+ /// A setup link's expiry as a bare date, since the sentence it sits in names no timezone.
+ fn expiry_date(at: chrono::DateTime<chrono::Utc>) -> String {
+[31m-    at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()
+(B[m[32m+    at.with_timezone(&chrono::Local)
+(B[m[32m+        .format("%Y-%m-%d")
+(B[m[32m+        .to_string()
+(B[m }
+ 
+ /// The columns every ordinary read selects. `ssn` is absent by design.
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:605:
+     };
+     contacts::apply_volunteer_profile_in(tx, &contact_id, &role, &skills, &specialties, "", actor)
+         .await?;
+[31m-    sqlx::query("UPDATE volunteer_applicants SET contact_id = $2, contact_created = $3 WHERE id = $1")
+(B[m[31m-        .bind(id)
+(B[m[31m-        .bind(&contact_id)
+(B[m[31m-        .bind(created)
+(B[m[31m-        .execute(&mut **tx)
+(B[m[31m-        .await?;
+(B[m[32m+    sqlx::query(
+(B[m[32m+        "UPDATE volunteer_applicants SET contact_id = $2, contact_created = $3 WHERE id = $1",
+(B[m[32m+    )
+(B[m[32m+    .bind(id)
+(B[m[32m+    .bind(&contact_id)
+(B[m[32m+    .bind(created)
+(B[m[32m+    .execute(&mut **tx)
+(B[m[32m+    .await?;
+(B[m     Ok(Some(contact_id))
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:654:
+     .bind(hash(token))
+     .fetch_optional(pool())
+     .await?;
+[31m-    Ok(row.map(
+(B[m[31m-        |(first_name, last_name, original_email, assigned_email)| {
+(B[m[32m+    Ok(
+(B[m[32m+        row.map(|(first_name, last_name, original_email, assigned_email)| {
+(B[m             let email_changed =
+                 !assigned_email.is_empty() && !assigned_email.eq_ignore_ascii_case(&original_email);
+             let sign_in_email = if assigned_email.is_empty() {
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:670:
+                 original_email,
+                 email_changed,
+             }
+[31m-        },
+(B[m[31m-    ))
+(B[m[32m+        }),
+(B[m[32m+    )
+(B[m }
+ 
+ /// Redeem a setup token and create the real account, all in one transaction:
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:800:
+         let (email, secondary) = if (email.is_empty() || email.eq_ignore_ascii_case(&applied_email))
+             && !email.eq_ignore_ascii_case(&sign_in_email)
+         {
+[31m-            let secondary = if secondary.is_empty() { email } else { secondary };
+(B[m[32m+            let secondary = if secondary.is_empty() {
+(B[m[32m+                email
+(B[m[32m+            } else {
+(B[m[32m+                secondary
+(B[m[32m+            };
+(B[m             (sign_in_email.clone(), secondary)
+         } else {
+             (email, secondary)
+Diff in /workspaces/mommys-heart/src/server/db/volunteers.rs:361:
+ 
+     let new_specialties = details.specialties.join("; ");
+     let changes = [
+[31m-        ("volunteer specialties", specialties.join("; "), &new_specialties),
+(B[m[32m+        (
+(B[m[32m+            "volunteer specialties",
+(B[m[32m+            specialties.join("; "),
+(B[m[32m+            &new_specialties,
+(B[m[32m+        ),
+(B[m         ("volunteer skills", skills_focus, &details.skills_focus),
+         ("volunteer role", volunteer_role, &details.volunteer_role),
+         (
+Diff in /workspaces/mommys-heart/src/server/db/volunteers.rs:481:
+     if home_address.is_empty() {
+         return Ok(());
+     }
+[31m-    let current: Option<String> = sqlx::query_scalar("SELECT home_address FROM users WHERE id = $1")
+(B[m[31m-        .bind(user_id)
+(B[m[31m-        .fetch_optional(&mut **tx)
+(B[m[31m-        .await?;
+(B[m[32m+    let current: Option<String> =
+(B[m[32m+        sqlx::query_scalar("SELECT home_address FROM users WHERE id = $1")
+(B[m[32m+            .bind(user_id)
+(B[m[32m+            .fetch_optional(&mut **tx)
+(B[m[32m+            .await?;
+(B[m     let Some(current) = current else {
+         return Ok(());
+     };
+Diff in /workspaces/mommys-heart/src/server/docx.rs:26:
+     }
+ }
+ 
+[31m-
+(B[m // OOXML sizes text in half-points: 24 is 12pt.
+ const BODY_SIZE: u32 = 22;
+ const TITLE_SIZE: u32 = 36;
+Diff in /workspaces/mommys-heart/src/server/mod.rs:5:
+ pub mod api;
+ pub mod auth;
+ pub mod captcha;
+[31m-pub mod client_agreement_pdf;
+(B[m pub mod case_note_records;
+[32m+pub mod case_records;
+(B[m[32m+pub mod client_agreement_pdf;
+(B[m pub mod config;
+ pub mod contact_mail;
+ pub mod crm_import;
+Diff in /workspaces/mommys-heart/src/server/mod.rs:13:
+[31m-pub mod case_records;
+(B[m pub mod db;
+ pub mod docs;
+ pub mod docx;
+Diff in /workspaces/mommys-heart/src/server/sharepoint/graph.rs:79:
+         let rest = site_url
+             .strip_prefix("https://")
+             .or_else(|| site_url.strip_prefix("http://"))
+[31m-            .ok_or_else(|| format!("SHAREPOINT_SITE_URL must start with https:// (got {site_url})"))?;
+(B[m[32m+            .ok_or_else(|| {
+(B[m[32m+                format!("SHAREPOINT_SITE_URL must start with https:// (got {site_url})")
+(B[m[32m+            })?;
+(B[m         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+         // Graph addresses a site as {hostname}:/{server-relative-path}.
+         let addressed = if path.is_empty() {
+Diff in /workspaces/mommys-heart/src/server/sharepoint/graph.rs:385:
+         if !response.status().is_success() {
+             let status = response.status();
+             let detail = response.text().await.unwrap_or_default();
+[31m-            return Err(format!("download failed ({status}): {}", trim_detail(&detail)));
+(B[m[32m+            return Err(format!(
+(B[m[32m+                "download failed ({status}): {}",
+(B[m[32m+                trim_detail(&detail)
+(B[m[32m+            ));
+(B[m         }
+         let content_type = response
+             .headers()
+Diff in /workspaces/mommys-heart/src/server/sharepoint/graph.rs:415:
+         }
+         let status = response.status();
+         let detail = response.text().await.unwrap_or_default();
+[31m-        Err(format!("delete failed ({status}): {}", trim_detail(&detail)))
+(B[m[32m+        Err(format!(
+(B[m[32m+            "delete failed ({status}): {}",
+(B[m[32m+            trim_detail(&detail)
+(B[m[32m+        ))
+(B[m     }
+ 
+     async fn invite(
+Diff in /workspaces/mommys-heart/src/server/sheets.rs:71:
+             "The old .xls format is not supported. Open the file and re-save it as .xlsx or .csv."
+                 .into(),
+         ),
+[31m-        "" => Err("That file has no extension, so its format cannot be determined. Use .csv or .xlsx.".into()),
+(B[m[32m+        "" => Err(
+(B[m[32m+            "That file has no extension, so its format cannot be determined. Use .csv or .xlsx."
+(B[m[32m+                .into(),
+(B[m[32m+        ),
+(B[m         other => Err(format!(
+             "Files of type .{other} are not supported. Use .csv, .tsv, or .xlsx."
+         )),
+Diff in /workspaces/mommys-heart/src/server/sheets.rs:158:
+                 "That file has more than {MAX_ROWS} rows. Split it into smaller files and import them one at a time."
+             ));
+         }
+[31m-        let mut cells: Vec<String> = row.iter().take(width).map(|cell| clean_cell(cell)).collect();
+(B[m[32m+        let mut cells: Vec<String> = row
+(B[m[32m+            .iter()
+(B[m[32m+            .take(width)
+(B[m[32m+            .map(|cell| clean_cell(cell))
+(B[m[32m+            .collect();
+(B[m         cells.resize(width, String::new());
+         data.push(cells);
+     }
+Diff in /workspaces/mommys-heart/src/server/sheets.rs:486:
+ 
+     let workbook = read_entry(&mut archive, "xl/workbook.xml")
+         .ok_or_else(|| "That .xlsx file has no workbook inside it.".to_string())?;
+[31m-    let (sheet_name, rel_id) = first_sheet(&workbook)
+(B[m[31m-        .ok_or_else(|| "That workbook has no sheets.".to_string())?;
+(B[m[32m+    let (sheet_name, rel_id) =
+(B[m[32m+        first_sheet(&workbook).ok_or_else(|| "That workbook has no sheets.".to_string())?;
+(B[m 
+     // Prefer the declared relationship; fall back to the conventional path, as
+     // some generators omit the rels entry.
+Diff in /workspaces/mommys-heart/src/server/volunteer_agreement_pdf.rs:142:
+                     y: Mm(self.y).into(),
+                 },
+             },
+[31m-            Op::SetFont { font: handle, size: Pt(size) },
+(B[m[32m+            Op::SetFont {
+(B[m[32m+                font: handle,
+(B[m[32m+                size: Pt(size),
+(B[m[32m+            },
+(B[m             Op::ShowText {
+                 items: vec![TextItem::Text(text.to_string())],
+             },
+Diff in /workspaces/mommys-heart/src/server/volunteer_agreement_pdf.rs:194:
+                 line: Line {
+                     points: vec![
+                         LinePoint {
+[31m-                            p: Point { x: Mm(MARGIN).into(), y },
+(B[m[32m+                            p: Point {
+(B[m[32m+                                x: Mm(MARGIN).into(),
+(B[m[32m+                                y,
+(B[m[32m+                            },
+(B[m                             bezier: false,
+                         },
+                         LinePoint {
+Diff in /workspaces/mommys-heart/src/server/volunteer_agreement_pdf.rs:252:
+ 
+ /// Render the agreement `volunteer` accepted as PDF bytes.
+ pub fn render(name: &str, email: &str, volunteer: &VolunteerApplication) -> Vec<u8> {
+[31m-    let generated_at = chrono::Local::now()
+(B[m[31m-        .format("%m-%d-%Y %I:%M %p")
+(B[m[31m-        .to_string();
+(B[m[32m+    let generated_at = chrono::Local::now().format("%m-%d-%Y %I:%M %p").to_string();
+(B[m     let mut layout = Layout::new();
+ 
+     layout.paragraph(
+Diff in /workspaces/mommys-heart/src/server/volunteer_agreement_pdf.rs:341:
+         );
+     }
+ 
+[31m-    let pages = layout.finish("Volunteer Agreement", &volunteer.agreement_version, &generated_at);
+(B[m[32m+    let pages = layout.finish(
+(B[m[32m+        "Volunteer Agreement",
+(B[m[32m+        &volunteer.agreement_version,
+(B[m[32m+        &generated_at,
+(B[m[32m+    );
+(B[m     let mut document = PdfDocument::new("Volunteer Agreement");
+     document
+         .with_pages(pages)
+Diff in /workspaces/mommys-heart/src/server/volunteer_agreement_pdf.rs:403:
+     layout.field("Volunteer\u{2019}s full legal name", &details.legal_name);
+     if details.signer_is_guardian {
+         layout.field("Signed by parent or legal guardian", &details.guardian_name);
+[31m-        layout.field("Guardian\u{2019}s relationship", &details.guardian_relationship);
+(B[m[32m+        layout.field(
+(B[m[32m+            "Guardian\u{2019}s relationship",
+(B[m[32m+            &details.guardian_relationship,
+(B[m[32m+        );
+(B[m         layout.field("Guardian\u{2019}s email", &details.guardian_email);
+     }
+     layout.gap(4.0);
+Diff in /workspaces/mommys-heart/src/server_fns/auth.rs:433:
+             if minutes == 1 { "" } else { "s" }
+         )));
+     }
+[31m-    if users::email_exists(&email)
+(B[m[31m-        .await
+(B[m[31m-        .map_err(signup_failed)?
+(B[m[31m-    {
+(B[m[32m+    if users::email_exists(&email).await.map_err(signup_failed)? {
+(B[m         return Err(ServerFnError::new(
+             "An account with that email already exists.",
+         ));
+Diff in /workspaces/mommys-heart/src/server_fns/auth.rs:608:
+                 section: crate::helpers::sections::INTAKE.to_string(),
+                 visibility: crate::helpers::visibility::Visibility::VolunteerOnly,
+             };
+[31m-        let mut summary = vec![volunteer_only(SIGNUP_SERVICES_KEY, agreement.services_line())];
+(B[m[32m+        let mut summary = vec![volunteer_only(
+(B[m[32m+            SIGNUP_SERVICES_KEY,
+(B[m[32m+            agreement.services_line(),
+(B[m[32m+        )];
+(B[m         // The message is optional, so only record it when given.
+         if !signup.intake_json.is_empty() {
+[31m-            summary.insert(0, volunteer_only(SIGNUP_SUMMARY_KEY, signup.intake_json.clone()));
+(B[m[32m+            summary.insert(
+(B[m[32m+                0,
+(B[m[32m+                volunteer_only(SIGNUP_SUMMARY_KEY, signup.intake_json.clone()),
+(B[m[32m+            );
+(B[m         }
+         let referral = agreement.referral_source();
+         if !referral.is_empty() {
+Diff in /workspaces/mommys-heart/src/server_fns/case_contacts.rs:181:
+         let can_view = match allowed.iter().find(|(id, _)| *id == case_id) {
+             Some((_, ok)) => *ok,
+             None => {
+[31m-                let ok = require_cap(&user, &case_id, CaseCapability::ViewEvidence).await.is_ok();
+(B[m[32m+                let ok = require_cap(&user, &case_id, CaseCapability::ViewEvidence)
+(B[m[32m+                    .await
+(B[m[32m+                    .is_ok();
+(B[m                 allowed.push((case_id, ok));
+                 ok
+             }
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:536:
+                 MAX_SHORT_TEXT_CHARS,
+                 &mut errors,
+             );
+[31m-            validate_optional_date(&follow_up_field(index, "due_on"), &follow_up.due_on, &mut errors);
+(B[m[32m+            validate_optional_date(
+(B[m[32m+                &follow_up_field(index, "due_on"),
+(B[m[32m+                &follow_up.due_on,
+(B[m[32m+                &mut errors,
+(B[m[32m+            );
+(B[m         }
+         finish_validation(errors)
+     }
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:673:
+         }
+ 
+         if errors.is_empty() {
+[31m-            let total_minutes = input.total_minutes.or_else(|| input.calculated_total_minutes());
+(B[m[32m+            let total_minutes = input
+(B[m[32m+                .total_minutes
+(B[m[32m+                .or_else(|| input.calculated_total_minutes());
+(B[m             Ok(ValidatedCaseNoteFinalization {
+                 input,
+                 total_minutes,
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:708:
+ }
+ 
+ pub fn has_prompts(text: &str) -> bool {
+[31m-    text.lines().any(|line| NARRATIVE_PROMPTS.contains(&line.trim()))
+(B[m[32m+    text.lines()
+(B[m[32m+        .any(|line| NARRATIVE_PROMPTS.contains(&line.trim()))
+(B[m }
+ 
+ pub fn fold_v1_fields(draft: &mut CaseNoteDraftInput) {
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:728:
+     };
+     let sections = [
+         ("Location", std::mem::take(&mut draft.location)),
+[31m-        ("Participants", std::mem::take(&mut draft.participant_summary)),
+(B[m[31m-        choice("Contact category", draft.contact_category.take().map(|v| v.label())),
+(B[m[31m-        choice("Contact direction", draft.contact_direction.take().map(|v| v.label())),
+(B[m[31m-        choice("Completion outcome", draft.completion_outcome.take().map(|v| v.label())),
+(B[m[32m+        (
+(B[m[32m+            "Participants",
+(B[m[32m+            std::mem::take(&mut draft.participant_summary),
+(B[m[32m+        ),
+(B[m[32m+        choice(
+(B[m[32m+            "Contact category",
+(B[m[32m+            draft.contact_category.take().map(|v| v.label()),
+(B[m[32m+        ),
+(B[m[32m+        choice(
+(B[m[32m+            "Contact direction",
+(B[m[32m+            draft.contact_direction.take().map(|v| v.label()),
+(B[m[32m+        ),
+(B[m[32m+        choice(
+(B[m[32m+            "Completion outcome",
+(B[m[32m+            draft.completion_outcome.take().map(|v| v.label()),
+(B[m[32m+        ),
+(B[m         ("Purpose", std::mem::take(&mut draft.purpose)),
+[31m-        ("Client reported", std::mem::take(&mut draft.client_reported_info)),
+(B[m[31m-        ("Verified or observed", std::mem::take(&mut draft.verified_observed_info)),
+(B[m[32m+        (
+(B[m[32m+            "Client reported",
+(B[m[32m+            std::mem::take(&mut draft.client_reported_info),
+(B[m[32m+        ),
+(B[m[32m+        (
+(B[m[32m+            "Verified or observed",
+(B[m[32m+            std::mem::take(&mut draft.verified_observed_info),
+(B[m[32m+        ),
+(B[m         ("Information sources", sources),
+         ("Actions taken", std::mem::take(&mut draft.actions_taken)),
+[31m-        ("Outcome or response", std::mem::take(&mut draft.outcome_response)),
+(B[m[31m-        ("Progress and barriers", std::mem::take(&mut draft.progress_barriers)),
+(B[m[32m+        (
+(B[m[32m+            "Outcome or response",
+(B[m[32m+            std::mem::take(&mut draft.outcome_response),
+(B[m[32m+        ),
+(B[m[32m+        (
+(B[m[32m+            "Progress and barriers",
+(B[m[32m+            std::mem::take(&mut draft.progress_barriers),
+(B[m[32m+        ),
+(B[m         choice("Urgency", draft.urgency.take().map(|v| v.label())),
+[31m-        ("Urgency details", std::mem::take(&mut draft.urgency_details)),
+(B[m[32m+        (
+(B[m[32m+            "Urgency details",
+(B[m[32m+            std::mem::take(&mut draft.urgency_details),
+(B[m[32m+        ),
+(B[m         ("Next steps", next_steps),
+     ];
+     let mut narrative = draft.narrative.trim().to_string();
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:1161:
+     let now = client_local_now(&client_now, utc_offset_minutes)?;
+     let saved = draft.normalized();
+     if let Err(errors) = saved.validate_draft() {
+[31m-        return Ok(FinalizeOutcome::Invalid { errors, version, saved: false });
+(B[m[32m+        return Ok(FinalizeOutcome::Invalid {
+(B[m[32m+            errors,
+(B[m[32m+            version,
+(B[m[32m+            saved: false,
+(B[m[32m+        });
+(B[m     }
+     let assignee_ids = case_plan::assignees(&case_id)
+         .await
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:1180:
+         .await
+         .map_err(note_error)?
+     {
+[31m-        case_notes::SaveAndFinalize::Finalized(detail) => {
+(B[m[31m-            Ok(FinalizeOutcome::Finalized(Box::new(file_after_finalizing(*detail))))
+(B[m[31m-        }
+(B[m[31m-        case_notes::SaveAndFinalize::Invalid { errors, version } => {
+(B[m[31m-            Ok(FinalizeOutcome::Invalid { errors, version, saved: true })
+(B[m[31m-        }
+(B[m[32m+        case_notes::SaveAndFinalize::Finalized(detail) => Ok(FinalizeOutcome::Finalized(Box::new(
+(B[m[32m+            file_after_finalizing(*detail),
+(B[m[32m+        ))),
+(B[m[32m+        case_notes::SaveAndFinalize::Invalid { errors, version } => Ok(FinalizeOutcome::Invalid {
+(B[m[32m+            errors,
+(B[m[32m+            version,
+(B[m[32m+            saved: true,
+(B[m[32m+        }),
+(B[m     }
+ }
+ 
+Diff in /workspaces/mommys-heart/src/server_fns/case_notes.rs:1354:
+         return Err(wrong_clock());
+     }
+     let parsed = chrono::NaiveDateTime::parse_from_str(client_now.trim(), "%Y-%m-%d %H:%M")
+[31m-        .map_err(|_| ServerFnError::new("Your device sent an unreadable date. Reload the page and try again."))?;
+(B[m[31m-    let drift = (parsed - chrono::Utc::now().naive_utc()).num_minutes().abs();
+(B[m[32m+        .map_err(|_| {
+(B[m[32m+            ServerFnError::new(
+(B[m[32m+                "Your device sent an unreadable date. Reload the page and try again.",
+(B[m[32m+            )
+(B[m[32m+        })?;
+(B[m[32m+    let drift = (parsed - chrono::Utc::now().naive_utc())
+(B[m[32m+        .num_minutes()
+(B[m[32m+        .abs();
+(B[m     if drift > MAX_DRIFT_MINUTES + ROUNDING_SLACK_MINUTES {
+         return Err(wrong_clock());
+     }
+Diff in /workspaces/mommys-heart/src/server_fns/case_properties.rs:386:
+     require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
+     require_visibility(&user, Visibility::VolunteerOnly)?;
+ 
+[31m-    let Some(signup) =
+(B[m[31m-        client_agreements::intake_prefill_for_case(&case_id)
+(B[m[31m-            .await
+(B[m[31m-            .map_err(ServerFnError::new)?
+(B[m[32m+    let Some(signup) = client_agreements::intake_prefill_for_case(&case_id)
+(B[m[32m+        .await
+(B[m[32m+        .map_err(ServerFnError::new)?
+(B[m     else {
+         return Ok(BTreeMap::new());
+     };
+Diff in /workspaces/mommys-heart/src/server_fns/contact_directory.rs:212:
+     input.mobile = input.mobile.trim().to_string();
+     input.address = input.address.trim().to_string();
+     input.website = input.website.trim().to_string();
+[31m-    input.credentials =
+(B[m[31m-        crate::server_fns::contacts::clean_credentials(&input.credentials).map_err(ServerFnError::new)?;
+(B[m[32m+    input.credentials = crate::server_fns::contacts::clean_credentials(&input.credentials)
+(B[m[32m+        .map_err(ServerFnError::new)?;
+(B[m     input.secondary_email =
+         crate::server_fns::contacts::clean_secondary_email(&input.secondary_email, &input.email)
+             .map_err(ServerFnError::new)?;
+Diff in /workspaces/mommys-heart/src/server_fns/contact_rules.rs:214:
+         return Err(ServerFnError::new("Enter a name for the rule."));
+     }
+     if input.description.chars().count() > MAX_RULE_TEXT {
+[31m-        return Err(ServerFnError::new(
+(B[m[31m-            "The rule description is too long.",
+(B[m[31m-        ));
+(B[m[32m+        return Err(ServerFnError::new("The rule description is too long."));
+(B[m     }
+ 
+     let trigger = input
+Diff in /workspaces/mommys-heart/src/server_fns/contacts.rs:300:
+     else {
+         return Ok(None);
+     };
+[31m-    if let Some(account_id) = contacts::account_of(&id).await.map_err(ServerFnError::new)? {
+(B[m[32m+    if let Some(account_id) = contacts::account_of(&id)
+(B[m[32m+        .await
+(B[m[32m+        .map_err(ServerFnError::new)?
+(B[m[32m+    {
+(B[m         let can_open = is_operations_admin
+             || account_id == user.id
+             || crate::server::db::users::shares_case(&user.id, &account_id)
+Diff in /workspaces/mommys-heart/src/server_fns/crm_import.rs:882:
+     if needle.is_empty() || needle.len() >= haystack.len() {
+         return false;
+     }
+[31m-    haystack.windows(needle.len()).any(|window| window == needle)
+(B[m[32m+    haystack
+(B[m[32m+        .windows(needle.len())
+(B[m[32m+        .any(|window| window == needle)
+(B[m }
+ 
+ /// Shared-word overlap, for headers that reorder or pad a known name.
+Diff in /workspaces/mommys-heart/src/server_fns/crm_import.rs:921:
+     known: &[PropertySuggestion],
+ ) -> (ColumnTarget, MatchKind, Vec<PropertySuggestion>) {
+     if let Some(field) = CoreField::match_header(subject, header) {
+[31m-        return (ColumnTarget::Core { field }, MatchKind::CoreField, Vec::new());
+(B[m[32m+        return (
+(B[m[32m+            ColumnTarget::Core { field },
+(B[m[32m+            MatchKind::CoreField,
+(B[m[32m+            Vec::new(),
+(B[m[32m+        );
+(B[m     }
+     classify_property_column(subject, header, known)
+ }
+Diff in /workspaces/mommys-heart/src/server_fns/users.rs:545:
+         ));
+     }
+ 
+[31m-    let changed = users::set_deactivated(
+(B[m[31m-        &user_id,
+(B[m[31m-        deactivated,
+(B[m[31m-        reason,
+(B[m[31m-        &actor.id,
+(B[m[31m-        &actor.full_name(),
+(B[m[31m-    )
+(B[m[31m-    .await
+(B[m[31m-    .map_err(|error| {
+(B[m[31m-        // Surface the domain refusals verbatim; anything else is a real fault.
+(B[m[31m-        let message = error.to_string();
+(B[m[31m-        if message.contains("You cannot demote the final site admin.") {
+(B[m[31m-            ServerFnError::new("You cannot deactivate the final site admin.")
+(B[m[31m-        } else if message.contains("no deactivation record") {
+(B[m[31m-            ServerFnError::new("This account has no deactivation record to restore from.")
+(B[m[31m-        } else {
+(B[m[31m-            ServerFnError::new(error)
+(B[m[31m-        }
+(B[m[31m-    })?;
+(B[m[32m+    let changed =
+(B[m[32m+        users::set_deactivated(&user_id, deactivated, reason, &actor.id, &actor.full_name())
+(B[m[32m+            .await
+(B[m[32m+            .map_err(|error| {
+(B[m[32m+                // Surface the domain refusals verbatim; anything else is a real fault.
+(B[m[32m+                let message = error.to_string();
+(B[m[32m+                if message.contains("You cannot demote the final site admin.") {
+(B[m[32m+                    ServerFnError::new("You cannot deactivate the final site admin.")
+(B[m[32m+                } else if message.contains("no deactivation record") {
+(B[m[32m+                    ServerFnError::new("This account has no deactivation record to restore from.")
+(B[m[32m+                } else {
+(B[m[32m+                    ServerFnError::new(error)
+(B[m[32m+                }
+(B[m[32m+            })?;
+(B[m 
+     if changed && !deactivated {
+         // Only worth telling someone whose account just came back.
+Diff in /workspaces/mommys-heart/src/state.rs:283:
+             .await
+             .map_err(err_text)?;
+         if let LoginOutcome::Authenticated(user) = &outcome {
+[31m-            self.current_user_summary
+(B[m[31m-                .set(Some((**user).clone().into()));
+(B[m[32m+            self.current_user_summary.set(Some((**user).clone().into()));
+(B[m             self.refresh_badges();
+         }
+         Ok(outcome)
+FMT_EXIT 1
