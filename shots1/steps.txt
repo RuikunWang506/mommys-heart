@@ -44,9 +44,9 @@ SQL> SELECT id||' by '||saved_by||' restored_from='||coalesce(restored_from::tex
 versions: 1 by Maria Nguyen restored_from=- pref=Sammy
 2 by Maria Nguyen restored_from=- pref=Sammie
 dates after change: ['First completed Dec 18, 2026 by Maria Nguyen · Changed Dec 18, 2026']
-history: ['Dec 18, 2026, 8:21 PM · Maria Nguyen (current)\nShow answers', 'Dec 18, 2026, 8:21 PM · Maria Nguyen\nShow answers\nRestore', 'Resource navigationRequired because the client is outside New York State.']
+history: ['Dec 18, 2026, 8:25 PM · Maria Nguyen (current)\nShow answers', 'Dec 18, 2026, 8:25 PM · Maria Nguyen\nShow answers\nRestore', 'Resource navigationRequired because the client is outside New York State.']
 shot /tmp/uo/shots/04_version_history.png
-dialog: Restore the answers saved Dec 18, 2026, 8:21 PM? The current answers stay in the history.
+dialog: Restore the answers saved Dec 18, 2026, 8:25 PM? The current answers stay in the history.
 SQL> SELECT value FROM case_properties WHERE case_id='c-1' AND section=$s$Questionnaire: General intake$s$ AND key='Preferred
 Sammy
 after restore: Sammy
@@ -99,7 +99,7 @@ INSERT 0 1
 SQL> SELECT c.id||' types='||array_to_string(c.types,',')||' title='||c.job_title||' user='||coalesce(c.user_id,'-')||' creat
 ct-9012 types=volunteer title=Legal intern user=- created=true
 tess contact: ct-9012 types=volunteer title=Legal intern user=- created=true
-tess card: Tess Tester |  | tess.tester@example.org |  | Agreement accepted 2026-12-19 01:22 |  | New volunteer signup — no account yet |  | View contact | Approved — waiting on account setup |  | Skills and area of focus |  | Spanish interpreting |  | Waiting for them to choose a password and finish setting up their account. Their link expires on 2027-01-02. |  | Resend setup email | Get setup link | No CRM login needed | Withdraw approval
+tess card: Tess Tester |  | tess.tester@example.org |  | Agreement accepted 2026-12-19 01:26 |  | New volunteer signup — no account yet |  | View contact | Approved — waiting on account setup |  | Skills and area of focus |  | Spanish interpreting |  | Waiting for them to choose a password and finish setting up their account. Their link expires on 2027-01-02. |  | Resend setup email | Get setup link | No CRM login needed | Withdraw approval
 SQL> SELECT login_not_needed FROM volunteer_applicants WHERE id='va-t1'
 t
 flag: t

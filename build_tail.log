@@ -1,14 +1,14 @@
    Compiling mommys-heart-app v1.1.5 (/workspaces/mommys-heart)
    Compiling mommys-heart-app v1.1.5 (/workspaces/mommys-heart)
 [38;5;77m    Tailwind[0m finished [38;5;241mtailwindcss --input style/tailwind.css --output /workspaces/mommys-heart/target/tmp/tailwind.css[0m
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.47s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.29s
 warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
 [38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --lib --target-dir=/workspaces/mommys-heart/target/front --target=wasm32-unknown-unknown --no-default-features --features=hydrate[0m
 [38;5;77m       Front[0m generating JS/WASM with wasm-bindgen
 [38;5;77m       Using[0m wasm-bindgen version 0.2.126 detected in project
-[38;5;77m    Finished[0m generating JS/WASM for front in 18.256377375s
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 54.00s
+[38;5;77m    Finished[0m generating JS/WASM for front in 15.020187125s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.18s
 warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
 note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
 [38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --bin=mommys-heart-app --no-default-features --features=ssr[0m

@@ -8,19 +8,6 @@ Diff in /workspaces/mommys-heart/src/components/admin_user_card.rs:532:
 (B[m         let rows = items
              .into_iter()
              .enumerate()
-Diff in /workspaces/mommys-heart/src/components/admin_volunteers.rs:258:
- 
-     move || {
-         // Volunteers marked as not needing a login sit in their own folded list.
-[31m-        let (hidden, pending): (Vec<QueueItem>, Vec<QueueItem>) =
-(B[m[31m-            items.get().into_iter().partition(|item| item.login_not_needed);
-(B[m[32m+        let (hidden, pending): (Vec<QueueItem>, Vec<QueueItem>) = items
-(B[m[32m+            .get()
-(B[m[32m+            .into_iter()
-(B[m[32m+            .partition(|item| item.login_not_needed);
-(B[m         let count = pending.len();
-         let should_render = show_empty
-             || loading.get()
 Diff in /workspaces/mommys-heart/src/components/case_overview.rs:17:
  use crate::server_fns::case_properties::CaseProperty;
  use crate::server_fns::case_team::load_case_team;
@@ -31,46 +18,15 @@ Diff in /workspaces/mommys-heart/src/components/case_overview.rs:17:
 (B[m use crate::state::AppState;
  
  const CARD: &str =
-Diff in /workspaces/mommys-heart/src/components/case_overview.rs:267:
+Diff in /workspaces/mommys-heart/src/components/case_overview.rs:266:
+         }
          .into_any()
      };
- 
 [31m-
 (B[m[31m-
-(B[m     let intake = Memo::new(move |_| properties.with(|all| intake_status(all)));
+(B[m 
+     let intake = Memo::new(move |_| properties.with(|all| intake_status(all)));
      let intake_item = move || {
-         let (intake_active, intake_summary) = intake.get();
-Diff in /workspaces/mommys-heart/src/components/case_overview.rs:438:
-         })?;
-         let safety = properties.with(|all| {
-             let mut safety = ClientSafety::default();
-[31m-            for p in all.iter().filter(|p| p.visibility == Visibility::VolunteerOnly) {
-(B[m[32m+            for p in all
-(B[m[32m+                .iter()
-(B[m[32m+                .filter(|p| p.visibility == Visibility::VolunteerOnly)
-(B[m[32m+            {
-(B[m                 safety.add_answer(&p.key, &p.value);
-             }
-             safety
-Diff in /workspaces/mommys-heart/src/components/case_overview.rs:446:
-         let warnings = safety.warnings();
-         let safe_line = safety.safe_line();
-         let row = |label: &'static str, value: String| {
-[31m-            (!value.trim().is_empty()).then(|| view! {
-(B[m[31m-                <div class="flex justify-between gap-3">
-(B[m[31m-                    <dt class="text-slate-500">{label}</dt>
-(B[m[31m-                    <dd class="min-w-0 text-right break-words">{value}</dd>
-(B[m[31m-                </div>
-(B[m[32m+            (!value.trim().is_empty()).then(|| {
-(B[m[32m+                view! {
-(B[m[32m+                    <div class="flex justify-between gap-3">
-(B[m[32m+                        <dt class="text-slate-500">{label}</dt>
-(B[m[32m+                        <dd class="min-w-0 text-right break-words">{value}</dd>
-(B[m[32m+                    </div>
-(B[m[32m+                }
-(B[m             })
-         };
-         Some(view! {
 Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:322:
          {
              return;
@@ -85,20 +41,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:322:
 (B[m             return;
          };
          let slug = self.slug.to_string();
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:855:
- 
- /// Whether a question is shown where it is stored: a repeat entry's field
- /// ("Child 2 gender") is judged by that entry's own answers.
-[31m-fn shown_at(question: QuestionnaireQuestion, storage_key: &str, values: &BTreeMap<String, String>) -> bool {
-(B[m[32m+fn shown_at(
-(B[m[32m+    question: QuestionnaireQuestion,
-(B[m[32m+    storage_key: &str,
-(B[m[32m+    values: &BTreeMap<String, String>,
-(B[m[32m+) -> bool {
-(B[m     let entry = storage_key
-         .strip_suffix(question.key)
-         .map(str::trim_end)
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:871:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:875:
  /// than rebuilt from a reactive closure. Rebuilding on each answer change would
  /// recreate the DOM nodes mid-typing, so the field being edited would lose focus
  /// and drop characters.
@@ -110,7 +53,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:871:
 (B[m     let questions = block
          .questions
          .iter()
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:881:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:885:
          .map(|question| {
              let question = *question;
 [31m-            let control =
@@ -124,7 +67,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:881:
 (B[m             let hidden = move || {
                  if answers.with(|values| question.show_when.holds(values)) {
                      ""
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:969:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:973:
      organizations: bool,
  ) -> impl IntoView {
      let key = StoredValue::new(storage_key);
@@ -134,19 +77,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:969:
 (B[m     let set_answer = move |value: String| {
          answers.update(|values| {
              values.insert(key.get_value(), value);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:976:
-         });
-     };
- 
-[31m-    let required_now =
-(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
-(B[m[32m+    let required_now = move || {
-(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
-(B[m[32m+    };
-(B[m 
-     let results = RwSignal::new(Vec::<(String, String)>::new());
-     let open = RwSignal::new(false);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:998:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1003:
                      .await
                      .map(|list| list.into_iter().map(|o| (o.id, o.name)).collect::<Vec<_>>())
              } else {
@@ -161,7 +92,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:998:
 (B[m             };
              match found {
                  Ok(list) => {
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1138:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1143:
      answers: RwSignal<BTreeMap<String, String>>,
  ) -> impl IntoView {
      let key = StoredValue::new(storage_key);
@@ -171,18 +102,7 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1138:
 (B[m     let set_answer = move |value: String| {
          answers.update(|values| {
              values.insert(key.get_value(), value);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1145:
-         });
-     };
-[31m-    let required_now =
-(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
-(B[m[32m+    let required_now = move || {
-(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
-(B[m[32m+    };
-(B[m 
-     // A stored value that is not one of the options is free text already.
-     let is_other = move || {
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1202:
+Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1208:
      answers: RwSignal<BTreeMap<String, String>>,
  ) -> AnyView {
      let key = StoredValue::new(storage_key.clone());
@@ -192,18 +112,6 @@ Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1202:
 (B[m     let set_answer = move |value: String| {
          answers.update(|values| {
              values.insert(key.get_value(), value);
-Diff in /workspaces/mommys-heart/src/components/case_questionnaires.rs:1211:
-     // Only require what is visible: the browser refuses to submit a form with an
-     // invalid `required` field, and cannot focus one inside a hidden container,
-     // so a hidden-but-required field silently blocks the whole questionnaire.
-[31m-    let required_now =
-(B[m[31m-        move || question.required && answers.with(|values| shown_at(question, &key.get_value(), values));
-(B[m[32m+    let required_now = move || {
-(B[m[32m+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
-(B[m[32m+    };
-(B[m 
-     let text_input = move |kind: &'static str| {
-         view! {
 Diff in /workspaces/mommys-heart/src/components/category_picker.rs:101:
              }
              // A ticked category stays in view while the list is narrowed, so
@@ -270,20 +178,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:109:
 (B[m         ]),
      ),
      Q::new(
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:433:
-         key: "Immigrant identity",
-         values: &["Yes", "Unsure"],
-     }),
-[31m-    Q::new(
-(B[m[31m-        "Veteran status",
-(B[m[31m-        "Veteran status",
-(B[m[31m-        Select(YES_NO),
-(B[m[31m-    ),
-(B[m[32m+    Q::new("Veteran status", "Veteran status", Select(YES_NO)),
-(B[m ];
- 
- // ── Section 6: income, employment, benefits ──────────────────────────────────
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:573:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:569:
              "Other",
          ]),
      ),
@@ -297,7 +192,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:573:
 (B[m         "Number of income sources to detail",
          "How many income sources need amounts recorded?",
          Number,
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:708:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:704:
      Q::new(
          "Digital access level",
          "Digital access and skills",
@@ -311,7 +206,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:708:
 (B[m     ),
      Q::new(
          "Digital tasks needing help",
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:720:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:716:
          "Digital tasks needing help",
 [31m-        MultiSelect(&[
 (B[m[31m-            "Email",
@@ -324,7 +219,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:720:
 (B[m     )
      .optional(),
      Q::new(
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:849:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/general.rs:845:
      Q::new(
          "Work, school, or housing interference",
          "Work / school / housing interference",
@@ -378,39 +273,7 @@ Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:265:
 (B[m     }
  
      /// The questions currently shown, given the answers so far.
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:288:
-     }
- 
-     /// Every question currently shown, as `(label, stored key)`, in the order saved.
-[31m-    pub fn visible_answer_labels(&self, answers: &BTreeMap<String, String>) -> Vec<(String, String)> {
-(B[m[32m+    pub fn visible_answer_labels(
-(B[m[32m+        &self,
-(B[m[32m+        answers: &BTreeMap<String, String>,
-(B[m[32m+    ) -> Vec<(String, String)> {
-(B[m         let mut rows = self
-             .visible_questions(answers)
-             .into_iter()
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:295:
-             .map(|question| (question.label.to_string(), question.key.to_string()))
-             .collect::<Vec<_>>();
-[31m-        rows.extend(self.visible_repeat_fields(answers).into_iter().map(|(key, field)| {
-(B[m[31m-            // "Child 2 gender" reads "Child 2 — Gender".
-(B[m[31m-            let entry = key.strip_suffix(field.key).unwrap_or(&key).trim_end();
-(B[m[31m-            (format!("{entry} \u{2014} {}", field.label), key)
-(B[m[31m-        }));
-(B[m[32m+        rows.extend(
-(B[m[32m+            self.visible_repeat_fields(answers)
-(B[m[32m+                .into_iter()
-(B[m[32m+                .map(|(key, field)| {
-(B[m[32m+                    // "Child 2 gender" reads "Child 2 — Gender".
-(B[m[32m+                    let entry = key.strip_suffix(field.key).unwrap_or(&key).trim_end();
-(B[m[32m+                    (format!("{entry} \u{2014} {}", field.label), key)
-(B[m[32m+                }),
-(B[m[32m+        );
-(B[m         rows
-     }
- 
-Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:621:
+Diff in /workspaces/mommys-heart/src/helpers/case_questionnaires/mod.rs:628:
                  property(key, value)
              }),
      );
@@ -2009,105 +1872,8 @@ Diff in /workspaces/mommys-heart/src/server/db/case_plan.rs:125:
 (B[m     .bind(case_id)
      .fetch_all(pool())
      .await
-Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:66:
-     .await?;
-     Ok(rows
-         .into_iter()
-[31m-        .map(|(section, date, actor)| QuestionnaireSubmission { section, date, actor })
-(B[m[32m+        .map(|(section, date, actor)| QuestionnaireSubmission {
-(B[m[32m+            section,
-(B[m[32m+            date,
-(B[m[32m+            actor,
-(B[m[32m+        })
-(B[m         .collect())
- }
+Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:507:
  
-Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:162:
-     .bind(case_id)
-     .bind(section)
-     .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
-[31m-        .fetch_all(pool())
-(B[m[31m-        .await?;
-(B[m[32m+    .fetch_all(pool())
-(B[m[32m+    .await?;
-(B[m     Ok(rows
-         .into_iter()
-[31m-        .map(|(id, answers, saved_by, saved_at, restored_from)| VersionRow {
-(B[m[31m-            id,
-(B[m[31m-            answers: serde_json::from_str(&answers).unwrap_or_default(),
-(B[m[31m-            saved_by,
-(B[m[31m-            saved_at,
-(B[m[31m-            restored_from,
-(B[m[31m-        })
-(B[m[32m+        .map(
-(B[m[32m+            |(id, answers, saved_by, saved_at, restored_from)| VersionRow {
-(B[m[32m+                id,
-(B[m[32m+                answers: serde_json::from_str(&answers).unwrap_or_default(),
-(B[m[32m+                saved_by,
-(B[m[32m+                saved_at,
-(B[m[32m+                restored_from,
-(B[m[32m+            },
-(B[m[32m+        )
-(B[m         .collect())
- }
- 
-Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:189:
-     .bind(case_id)
-     .bind(version_id)
-     .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
-[31m-        .fetch_optional(pool())
-(B[m[31m-        .await?;
-(B[m[31m-    Ok(row.map(|(id, section, answers, saved_by, saved_at, restored_from)| {
-(B[m[31m-        (
-(B[m[31m-            section,
-(B[m[31m-            VersionRow {
-(B[m[31m-                id,
-(B[m[31m-                answers: serde_json::from_str(&answers).unwrap_or_default(),
-(B[m[31m-                saved_by,
-(B[m[31m-                saved_at,
-(B[m[31m-                restored_from,
-(B[m[31m-            },
-(B[m[31m-        )
-(B[m[31m-    }))
-(B[m[32m+    .fetch_optional(pool())
-(B[m[32m+    .await?;
-(B[m[32m+    Ok(row.map(
-(B[m[32m+        |(id, section, answers, saved_by, saved_at, restored_from)| {
-(B[m[32m+            (
-(B[m[32m+                section,
-(B[m[32m+                VersionRow {
-(B[m[32m+                    id,
-(B[m[32m+                    answers: serde_json::from_str(&answers).unwrap_or_default(),
-(B[m[32m+                    saved_by,
-(B[m[32m+                    saved_at,
-(B[m[32m+                    restored_from,
-(B[m[32m+                },
-(B[m[32m+            )
-(B[m[32m+        },
-(B[m[32m+    ))
-(B[m }
- 
- #[derive(Default)]
-Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:484:
-         insert(&mut tx, case_id, &mut ordering, property).await?;
-     }
-     if let SectionWrite::Submit { restored_from, .. } = write {
-[31m-        record_versions_in(&mut tx, case_id, section, &current, &cleaned, actor, restored_from)
-(B[m[31m-            .await?;
-(B[m[32m+        record_versions_in(
-(B[m[32m+            &mut tx,
-(B[m[32m+            case_id,
-(B[m[32m+            section,
-(B[m[32m+            &current,
-(B[m[32m+            &cleaned,
-(B[m[32m+            actor,
-(B[m[32m+            restored_from,
-(B[m[32m+        )
-(B[m[32m+        .await?;
-(B[m     }
-     tx.commit().await?;
- 
-Diff in /workspaces/mommys-heart/src/server/db/case_properties.rs:492:
      match write {
          SectionWrite::Submit { audit_event, .. } => {
 [31m-            audit::record(pool(), audit::Entity::Case, case_id, actor, section, "", audit_event)
@@ -2185,24 +1951,6 @@ Diff in /workspaces/mommys-heart/src/server/db/contact_rules.rs:428:
 (B[m     let category_ids: Vec<String> = sqlx::query_scalar(
          "SELECT category_id FROM contact_category_assignments WHERE contact_id = $1",
      )
-Diff in /workspaces/mommys-heart/src/server/db/contacts.rs:643:
-     previous_role: &str,
-     actor: &str,
- ) -> Result<(), sqlx::Error> {
-[31m-    let title = sqlx::query_scalar::<_, String>(
-(B[m[31m-        "SELECT job_title FROM contacts WHERE id = $1 FOR UPDATE",
-(B[m[31m-    )
-(B[m[31m-    .bind(contact_id)
-(B[m[31m-    .fetch_optional(&mut **tx)
-(B[m[31m-    .await?;
-(B[m[32m+    let title =
-(B[m[32m+        sqlx::query_scalar::<_, String>("SELECT job_title FROM contacts WHERE id = $1 FOR UPDATE")
-(B[m[32m+            .bind(contact_id)
-(B[m[32m+            .fetch_optional(&mut **tx)
-(B[m[32m+            .await?;
-(B[m     let Some(title) = title else {
-         return Ok(());
-     };
 Diff in /workspaces/mommys-heart/src/server/db/crm_import.rs:167:
  }
  
@@ -2509,28 +2257,7 @@ Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:90:
 (B[m }
  
  /// The columns every ordinary read selects. `ssn` is absent by design.
-Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:605:
-     };
-     contacts::apply_volunteer_profile_in(tx, &contact_id, &role, &skills, &specialties, "", actor)
-         .await?;
-[31m-    sqlx::query("UPDATE volunteer_applicants SET contact_id = $2, contact_created = $3 WHERE id = $1")
-(B[m[31m-        .bind(id)
-(B[m[31m-        .bind(&contact_id)
-(B[m[31m-        .bind(created)
-(B[m[31m-        .execute(&mut **tx)
-(B[m[31m-        .await?;
-(B[m[32m+    sqlx::query(
-(B[m[32m+        "UPDATE volunteer_applicants SET contact_id = $2, contact_created = $3 WHERE id = $1",
-(B[m[32m+    )
-(B[m[32m+    .bind(id)
-(B[m[32m+    .bind(&contact_id)
-(B[m[32m+    .bind(created)
-(B[m[32m+    .execute(&mut **tx)
-(B[m[32m+    .await?;
-(B[m     Ok(Some(contact_id))
- }
- 
-Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:654:
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:656:
      .bind(hash(token))
      .fetch_optional(pool())
      .await?;
@@ -2541,7 +2268,7 @@ Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:654:
 (B[m             let email_changed =
                  !assigned_email.is_empty() && !assigned_email.eq_ignore_ascii_case(&original_email);
              let sign_in_email = if assigned_email.is_empty() {
-Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:670:
+Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:672:
                  original_email,
                  email_changed,
              }
@@ -2552,19 +2279,6 @@ Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:670:
 (B[m }
  
  /// Redeem a setup token and create the real account, all in one transaction:
-Diff in /workspaces/mommys-heart/src/server/db/volunteer_applicants.rs:800:
-         let (email, secondary) = if (email.is_empty() || email.eq_ignore_ascii_case(&applied_email))
-             && !email.eq_ignore_ascii_case(&sign_in_email)
-         {
-[31m-            let secondary = if secondary.is_empty() { email } else { secondary };
-(B[m[32m+            let secondary = if secondary.is_empty() {
-(B[m[32m+                email
-(B[m[32m+            } else {
-(B[m[32m+                secondary
-(B[m[32m+            };
-(B[m             (sign_in_email.clone(), secondary)
-         } else {
-             (email, secondary)
 Diff in /workspaces/mommys-heart/src/server/db/volunteers.rs:361:
  
      let new_specialties = details.specialties.join("; ");
