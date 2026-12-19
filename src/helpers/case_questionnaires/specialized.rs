@@ -193,13 +193,12 @@ const FAMILY_CORE: &[Q] = &[
         Text,
     )
     .when(FILED),
-    Q::new("Next court date", "Next court date", Date).optional(),
+    Q::new("Next court date", "Next court date", DateOrUnsure),
     Q::new(
         "Other filing or response deadline",
         "Other filing / service / response deadline",
-        Date,
+        DateOrUnsure,
     )
-    .optional()
     .when(FILED),
     Q::new(
         "Current counsel status",

@@ -218,6 +218,7 @@ fn answer_kind(input: &QuestionnaireInput) -> String {
         QuestionnaireInput::Text => "Short text".into(),
         QuestionnaireInput::TextArea => "Long text".into(),
         QuestionnaireInput::Date => "Date".into(),
+        QuestionnaireInput::DateOrUnsure => "Date, or Unsure".into(),
         QuestionnaireInput::Number => "Number".into(),
         QuestionnaireInput::Currency => "Dollar amount".into(),
         QuestionnaireInput::Email => "Email".into(),

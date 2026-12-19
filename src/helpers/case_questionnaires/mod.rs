@@ -27,6 +27,8 @@ pub use specialized::{
 
 pub const COMPLETED_KEY: &str = "Questionnaire completed";
 pub const COMPLETED_VALUE: &str = "Yes";
+/// The answer a [`QuestionnaireInput::DateOrUnsure`] stores when no date is known.
+pub const UNSURE: &str = "Unsure";
 
 /// How one question is answered. The variants map to form controls; every one of
 /// them still stores a single string value per question.
@@ -41,6 +43,8 @@ pub enum QuestionnaireInput {
     Text,
     TextArea,
     Date,
+    /// A date, or [`UNSURE`] when nobody knows it yet.
+    DateOrUnsure,
     /// A whole number, e.g. household size. Drives repeat-group counts.
     Number,
     Currency,
@@ -549,6 +553,16 @@ pub fn validate_answers(
                 let cleaned = answer.replace(['$', ','], "");
                 if cleaned.parse::<f64>().is_err() {
                     return Err(format!("\"{}\" needs an amount.", question.label));
+                }
+            }
+            QuestionnaireInput::DateOrUnsure => {
+                let is_date = answer.len() == 10
+                    && answer
+                        .chars()
+                        .enumerate()
+                        .all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
+                if answer != UNSURE && !is_date {
+                    return Err(format!("\"{}\" needs a date, or Unsure.", question.label));
                 }
             }
             QuestionnaireInput::Email => {

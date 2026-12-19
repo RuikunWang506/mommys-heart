@@ -265,21 +265,12 @@ const CHILD_FIELDS: &[Q] = &[
     Q::new(
         "school or daycare",
         "School / daycare",
-        SelectOther(&[
-            "Daycare",
-            "Pre-K",
-            "Elementary",
-            "Middle school",
-            "High school",
-            "College",
-            "Not in school",
-            "Other",
-        ]),
+        Select(&["Daycare", "Pre-K", "Elementary", "College"]),
     ),
     Q::new(
         "educational supports",
         "IEP / 504 / educational supports",
-        Select(&["Yes", "No", "Unsure", "N/A"]),
+        Select(YES_NO),
     ),
     Q::new(
         "has medical or developmental needs",

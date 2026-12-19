@@ -8,7 +8,7 @@ use leptos_router::components::A;
 use crate::helpers::case_questionnaires::{
     american_separator, answered_but_not_required, answers_for, followups_for_answers, is_complete,
     required_followups, validate_answers, CaseQuestionnaire, QuestionnaireBlock,
-    QuestionnaireInput, QuestionnaireQuestion, GENERAL_QUESTIONNAIRE,
+    QuestionnaireInput, QuestionnaireQuestion, GENERAL_QUESTIONNAIRE, UNSURE,
 };
 use crate::server_fns::case_properties::{self, CaseProperty};
 use crate::server_fns::contacts::search_active_contacts;
@@ -990,6 +990,38 @@ fn question_control(
         .into_any(),
         QuestionnaireInput::Text => text_input("text"),
         QuestionnaireInput::Date => text_input("date"),
+        QuestionnaireInput::DateOrUnsure => {
+            let unsure = move || answer() == UNSURE;
+            view! {
+                <div class="flex flex-wrap items-center gap-x-4">
+                    <input
+                        type="date"
+                        class=INPUT_CLASS
+                        required=move || required_now() && !unsure()
+                        prop:disabled=unsure
+                        prop:value=move || if unsure() { String::new() } else { answer() }
+                        on:input=move |event| set_answer(event_target_value(&event))
+                    />
+                    <label class="mt-2 flex items-center gap-2 text-sm text-slate-300">
+                        <input
+                            type="checkbox"
+                            prop:checked=unsure
+                            on:change=move |event| {
+                                set_answer(
+                                    if event_target_checked(&event) {
+                                        UNSURE.to_string()
+                                    } else {
+                                        String::new()
+                                    },
+                                )
+                            }
+                        />
+                        "Unsure"
+                    </label>
+                </div>
+            }
+            .into_any()
+        }
         QuestionnaireInput::Email => text_input("email"),
         QuestionnaireInput::Phone => text_input("tel"),
         QuestionnaireInput::Number => view! {
