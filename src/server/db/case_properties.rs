@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::helpers::new_case_fields;
 use crate::helpers::visibility::Visibility;
 use crate::server::db::{audit, pool};
-use crate::server_fns::case_properties::CaseProperty;
+use crate::server_fns::case_properties::{CaseProperty, QuestionnaireSubmission};
 
 /// The properties on a case that the caller may see, in display order.
 ///
@@ -45,6 +45,174 @@ pub async fn get_case_properties(
 /// Tracks the next display position within each visibility. `ord` is part of the
 /// primary key together with `visibility`, so each list counts from zero
 /// independently and rewriting one never renumbers the other.
+/// The audit event a questionnaire submission records.
+pub const QUESTIONNAIRE_SUBMITTED: &str = "questionnaire completed";
+
+/// Each questionnaire submission on a case that changed its answers, oldest
+/// first, read from the audit log.
+pub async fn questionnaire_submissions(
+    case_id: &str,
+) -> Result<Vec<QuestionnaireSubmission>, sqlx::Error> {
+    // Dated in Mommy's Heart's time zone, whatever the server's own zone is.
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT field, to_char(created_at AT TIME ZONE $3, 'YYYY-MM-DD'), actor FROM audit_log
+         WHERE entity_type = 'case' AND entity_id = $1 AND new_value = $2
+         ORDER BY seq",
+    )
+    .bind(case_id)
+    .bind(QUESTIONNAIRE_SUBMITTED)
+    .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+    .fetch_all(pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(section, date, actor)| QuestionnaireSubmission {
+            section,
+            date,
+            actor,
+        })
+        .collect())
+}
+
+/// One saved version of a questionnaire, newest first in listings.
+#[derive(Clone, Debug)]
+pub struct VersionRow {
+    pub id: i64,
+    pub answers: Vec<(String, String)>,
+    pub saved_by: String,
+    /// `YYYY-MM-DD HH:MM` in Mommy's Heart's time zone.
+    pub saved_at: String,
+    pub restored_from: Option<i64>,
+}
+
+fn answer_pairs(properties: &[CaseProperty]) -> Vec<(String, String)> {
+    properties
+        .iter()
+        .filter(|p| p.key != crate::helpers::case_questionnaires::COMPLETED_KEY)
+        .map(|p| (p.key.clone(), p.value.clone()))
+        .collect()
+}
+
+/// Keep a submission as a version. The first time a completed questionnaire is
+/// changed, the answers it had are kept first, dated by their last submission.
+async fn record_versions_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    case_id: &str,
+    section: &str,
+    previous: &[CaseProperty],
+    submitted: &[CaseProperty],
+    actor: &str,
+    restored_from: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    let was_complete = previous
+        .iter()
+        .any(|p| p.key == crate::helpers::case_questionnaires::COMPLETED_KEY);
+    let has_history: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM questionnaire_versions WHERE case_id = $1 AND section = $2)",
+    )
+    .bind(case_id)
+    .bind(section)
+    .fetch_one(&mut **tx)
+    .await?;
+    if was_complete && !has_history {
+        let earlier: Option<(chrono::DateTime<chrono::Utc>, String)> = sqlx::query_as(
+            "SELECT created_at, actor FROM audit_log
+             WHERE entity_type = 'case' AND entity_id = $1 AND field = $2 AND new_value = $3
+             ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(case_id)
+        .bind(section)
+        .bind(QUESTIONNAIRE_SUBMITTED)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let (saved_at, saved_by) = earlier.unwrap_or_else(|| (chrono::Utc::now(), String::new()));
+        sqlx::query(
+            "INSERT INTO questionnaire_versions (case_id, section, answers, saved_by, saved_at)
+             VALUES ($1, $2, $3::jsonb, $4, $5)",
+        )
+        .bind(case_id)
+        .bind(section)
+        .bind(serde_json::to_string(&answer_pairs(previous)).unwrap_or_else(|_| "[]".into()))
+        .bind(saved_by)
+        .bind(saved_at)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO questionnaire_versions (case_id, section, answers, saved_by, restored_from)
+         VALUES ($1, $2, $3::jsonb, $4, $5)",
+    )
+    .bind(case_id)
+    .bind(section)
+    .bind(serde_json::to_string(&answer_pairs(submitted)).unwrap_or_else(|_| "[]".into()))
+    .bind(actor)
+    .bind(restored_from)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// A case's saved versions of one questionnaire, newest first.
+pub async fn questionnaire_versions(
+    case_id: &str,
+    section: &str,
+) -> Result<Vec<VersionRow>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT id, answers::text, saved_by,
+                to_char(saved_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI'), restored_from
+         FROM questionnaire_versions WHERE case_id = $1 AND section = $2
+         ORDER BY id DESC",
+    )
+    .bind(case_id)
+    .bind(section)
+    .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+    .fetch_all(pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, answers, saved_by, saved_at, restored_from)| VersionRow {
+                id,
+                answers: serde_json::from_str(&answers).unwrap_or_default(),
+                saved_by,
+                saved_at,
+                restored_from,
+            },
+        )
+        .collect())
+}
+
+/// One saved version, if it belongs to this case.
+pub async fn questionnaire_version(
+    case_id: &str,
+    version_id: i64,
+) -> Result<Option<(String, VersionRow)>, sqlx::Error> {
+    let row: Option<(i64, String, String, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT id, section, answers::text, saved_by,
+                to_char(saved_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI'), restored_from
+         FROM questionnaire_versions WHERE case_id = $1 AND id = $2",
+    )
+    .bind(case_id)
+    .bind(version_id)
+    .bind(super::client_agreements::ORGANIZATION_TIME_ZONE)
+    .fetch_optional(pool())
+    .await?;
+    Ok(row.map(
+        |(id, section, answers, saved_by, saved_at, restored_from)| {
+            (
+                section,
+                VersionRow {
+                    id,
+                    answers: serde_json::from_str(&answers).unwrap_or_default(),
+                    saved_by,
+                    saved_at,
+                    restored_from,
+                },
+            )
+        },
+    ))
+}
+
 #[derive(Default)]
 struct Ordering(HashMap<Visibility, i32>);
 
@@ -227,8 +395,14 @@ async fn get_at(case_id: &str, visibility: Visibility) -> Result<Vec<CasePropert
         .collect())
 }
 
+#[derive(Clone, Copy)]
 pub enum SectionWrite<'a> {
-    Submit { audit_event: &'a str },
+    /// A submission, kept as a new questionnaire version.
+    Submit {
+        audit_event: &'a str,
+        /// The version being restored, when this submission is a restore.
+        restored_from: Option<i64>,
+    },
     Draft,
 }
 
@@ -305,7 +479,7 @@ pub async fn replace_section(
         }
     }
     if !inserted {
-        replacement.extend(cleaned);
+        replacement.extend(cleaned.iter().cloned());
     }
 
     sqlx::query("DELETE FROM case_properties WHERE case_id = $1 AND visibility = $2")
@@ -317,10 +491,22 @@ pub async fn replace_section(
     for property in &replacement {
         insert(&mut tx, case_id, &mut ordering, property).await?;
     }
+    if let SectionWrite::Submit { restored_from, .. } = write {
+        record_versions_in(
+            &mut tx,
+            case_id,
+            section,
+            &current,
+            &cleaned,
+            actor,
+            restored_from,
+        )
+        .await?;
+    }
     tx.commit().await?;
 
     match write {
-        SectionWrite::Submit { audit_event } => {
+        SectionWrite::Submit { audit_event, .. } => {
             audit::record(pool(), audit::Entity::Case, case_id, actor, section, "", audit_event)
                 .await?;
         }

@@ -267,6 +267,28 @@ impl CaseQuestionnaire {
             .collect()
     }
 
+    /// Every question currently shown, as `(label, stored key)`, in the order saved.
+    pub fn visible_answer_labels(
+        &self,
+        answers: &BTreeMap<String, String>,
+    ) -> Vec<(String, String)> {
+        let mut rows = self
+            .visible_questions(answers)
+            .into_iter()
+            .map(|question| (question.label.to_string(), question.key.to_string()))
+            .collect::<Vec<_>>();
+        rows.extend(
+            self.visible_repeat_fields(answers)
+                .into_iter()
+                .map(|(key, field)| {
+                    // "Child 2 gender" reads "Child 2 — Gender".
+                    let entry = key.strip_suffix(field.key).unwrap_or(&key).trim_end();
+                    (format!("{entry} \u{2014} {}", field.label), key)
+                }),
+        );
+        rows
+    }
+
     /// The repeat-group fields currently shown, as `(stored key, field)` pairs.
     pub fn visible_repeat_fields(
         &self,

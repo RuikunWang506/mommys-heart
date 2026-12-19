@@ -52,6 +52,33 @@ impl CaseProperty {
 /// side; replacing everything at once would let an edit made from the shared
 /// list — which a client can make, and which never even loads the volunteer-only
 /// properties — silently wipe the team's intake record.
+/// One questionnaire submission, for the dates shown on a completed questionnaire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestionnaireSubmission {
+    /// The questionnaire's property section.
+    pub section: String,
+    /// `YYYY-MM-DD`, for display.
+    pub date: String,
+    pub actor: String,
+}
+
+/// When each questionnaire on a case was submitted, oldest first.
+#[server(prefix = "/api")]
+pub async fn list_questionnaire_submissions(
+    case_id: String,
+) -> Result<Vec<QuestionnaireSubmission>, ServerFnError> {
+    use crate::server::db::case_properties;
+    use crate::server::permissions::{require_cap, require_user, require_visibility};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    require_visibility(&user, Visibility::VolunteerOnly)?;
+    case_properties::questionnaire_submissions(&case_id)
+        .await
+        .map_err(ServerFnError::new)
+}
+
 #[server(prefix = "/api")]
 pub async fn set_case_properties(
     case_id: String,
@@ -126,7 +153,8 @@ pub async fn save_case_questionnaire(
         answer_properties(questionnaire, &answers),
         &user.full_name(),
         case_properties::SectionWrite::Submit {
-            audit_event: "questionnaire completed",
+            audit_event: case_properties::QUESTIONNAIRE_SUBMITTED,
+            restored_from: None,
         },
     )
     .await
@@ -152,6 +180,145 @@ pub async fn save_case_questionnaire(
     Ok(())
 }
 
+/// One saved version of a questionnaire's answers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestionnaireVersion {
+    pub id: i64,
+    /// `(stored key, answer)` pairs in form order.
+    pub answers: Vec<(String, String)>,
+    pub saved_by: String,
+    /// `YYYY-MM-DD HH:MM` in New York time, for display.
+    pub saved_at: String,
+    pub restored_from: Option<i64>,
+}
+
+/// A questionnaire's saved versions on a case, newest first.
+#[server(prefix = "/api")]
+pub async fn list_questionnaire_versions(
+    case_id: String,
+    questionnaire_slug: String,
+) -> Result<Vec<QuestionnaireVersion>, ServerFnError> {
+    use crate::helpers::case_questionnaires::questionnaire;
+    use crate::server::db::case_properties;
+    use crate::server::permissions::{require_cap, require_user, require_visibility};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_cap(&user, &case_id, CaseCapability::ViewCase).await?;
+    require_visibility(&user, Visibility::VolunteerOnly)?;
+    let questionnaire = questionnaire(&questionnaire_slug)
+        .ok_or_else(|| ServerFnError::new("Questionnaire not found."))?;
+    let rows = case_properties::questionnaire_versions(&case_id, questionnaire.section)
+        .await
+        .map_err(ServerFnError::new)?;
+    Ok(rows.into_iter().map(version_view).collect())
+}
+
+#[cfg(feature = "ssr")]
+fn version_view(row: crate::server::db::case_properties::VersionRow) -> QuestionnaireVersion {
+    QuestionnaireVersion {
+        id: row.id,
+        answers: row.answers,
+        saved_by: row.saved_by,
+        saved_at: row.saved_at,
+        restored_from: row.restored_from,
+    }
+}
+
+/// Put a saved version's answers back as the questionnaire's current answers.
+/// The restore is itself kept as a new version, so it can be undone the same way.
+#[server(prefix = "/api")]
+pub async fn restore_questionnaire_version(
+    case_id: String,
+    questionnaire_slug: String,
+    version_id: i64,
+) -> Result<(), ServerFnError> {
+    use crate::helpers::case_questionnaires::{
+        questionnaire, required_followups, COMPLETED_KEY, COMPLETED_VALUE, GENERAL_QUESTIONNAIRE,
+    };
+    use crate::server::db::case_properties;
+    use crate::server::permissions::{require_cap, require_user, require_visibility};
+    use crate::server_fns::capabilities::CaseCapability;
+
+    let user = require_user().await?;
+    require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
+    require_visibility(&user, Visibility::VolunteerOnly)?;
+    let questionnaire = questionnaire(&questionnaire_slug)
+        .ok_or_else(|| ServerFnError::new("Questionnaire not found."))?;
+    let (section, version) = case_properties::questionnaire_version(&case_id, version_id)
+        .await
+        .map_err(ServerFnError::new)?
+        .filter(|(section, _)| section == questionnaire.section)
+        .ok_or_else(|| ServerFnError::new("That version was not found."))?;
+
+    if questionnaire.slug != GENERAL_QUESTIONNAIRE.slug {
+        let properties = case_properties::get_case_properties(&case_id, true)
+            .await
+            .map_err(ServerFnError::new)?;
+        if !required_followups(&properties)
+            .iter()
+            .any(|required| required.questionnaire.slug == questionnaire.slug)
+        {
+            return Err(ServerFnError::new(
+                "This follow-up is not required by the current general intake.",
+            ));
+        }
+    }
+
+    let mut properties = version
+        .answers
+        .iter()
+        .map(|(key, value)| CaseProperty {
+            key: key.clone(),
+            value: value.clone(),
+            section: section.clone(),
+            visibility: Visibility::VolunteerOnly,
+        })
+        .collect::<Vec<_>>();
+    properties.push(CaseProperty {
+        key: COMPLETED_KEY.to_string(),
+        value: COMPLETED_VALUE.to_string(),
+        section: section.clone(),
+        visibility: Visibility::VolunteerOnly,
+    });
+    case_properties::replace_section(
+        &case_id,
+        Visibility::VolunteerOnly,
+        questionnaire.section,
+        properties,
+        &user.full_name(),
+        case_properties::SectionWrite::Submit {
+            audit_event: case_properties::QUESTIONNAIRE_SUBMITTED,
+            restored_from: Some(version.id),
+        },
+    )
+    .await
+    .map_err(ServerFnError::new)?;
+
+    if questionnaire.slug == GENERAL_QUESTIONNAIRE.slug {
+        use crate::server::db::case_contacts::{sync_client_from_intake, IntakeContact};
+        let answers = version.answers.into_iter().collect::<BTreeMap<_, _>>();
+        let intake = IntakeContact::from_answers(&answers);
+        if let Err(error) =
+            sync_client_from_intake(&case_id, &intake, &user.id, &user.full_name()).await
+        {
+            tracing::warn!("failed to copy intake contact details for case {case_id}: {error}");
+        }
+    }
+    crate::server::notifications::notify_case(
+        case_id,
+        user.id.clone(),
+        user.full_name(),
+        crate::server_fns::settings::NotificationKind::CaseData,
+        format!(
+            "restored an earlier version of the {}",
+            questionnaire.title.to_lowercase()
+        ),
+        crate::server::notifications::audience_for(Visibility::VolunteerOnly),
+    );
+    Ok(())
+}
+
 #[server(prefix = "/api")]
 pub async fn save_questionnaire_draft(
     case_id: String,
@@ -166,7 +333,7 @@ pub async fn save_questionnaire_draft(
     use crate::server_fns::capabilities::CaseCapability;
 
     const ALREADY_SUBMITTED: &str =
-        "This questionnaire is already submitted. Use Edit answers to change it.";
+        "This questionnaire is already submitted. Open it with View, then Edit, to change it.";
 
     let user = require_user().await?;
     require_cap(&user, &case_id, CaseCapability::AddNotes).await?;
