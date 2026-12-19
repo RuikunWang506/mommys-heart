@@ -427,7 +427,7 @@ pub fn CaseOverview(
     } else {
         format!("{client_first_name} can see these")
     };
-    // The client's contact details, with this case's intake safety notes beside them.
+    // Client details, with intake safety notes; only loaded when `show_people` is true.
     let client_details = move || {
         let client = contacts.with(|all| {
             all.iter()
@@ -440,6 +440,7 @@ pub fn CaseOverview(
             for p in all
                 .iter()
                 .filter(|p| p.visibility == Visibility::VolunteerOnly)
+                .filter(|p| p.section == crate::helpers::case_questionnaires::GENERAL_QUESTIONNAIRE.section)
             {
                 safety.add_answer(&p.key, &p.value);
             }
