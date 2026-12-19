@@ -65,8 +65,10 @@ const CONFLICT_QUESTIONS: &[Q] = &[
             "Other",
         ]),
     ),
-    Q::new("Opposing attorney", "Opposing attorney", ContactLookup).optional(),
-    Q::new("Opposing firm", "Opposing firm", OrganizationLookup).optional(),
+    Q::new("Opposing attorney", "Opposing attorney", ContactLookup)
+        .help("Type None if they have no attorney."),
+    Q::new("Opposing firm", "Opposing firm", OrganizationLookup)
+        .help("Type None if there is no firm."),
     Q::new(
         "Number of other adverse parties",
         "How many other adverse parties are there?",
@@ -155,7 +157,6 @@ const FAMILY_CORE: &[Q] = &[
             "Modification",
             "Child welfare",
             "Other",
-            "Unsure",
         ]),
     ),
     Q::new(
@@ -167,7 +168,6 @@ const FAMILY_CORE: &[Q] = &[
             "Recently decided",
             "Post-judgment",
             "Appeal",
-            "Unsure",
         ]),
     ),
     Q::new(
@@ -179,7 +179,6 @@ const FAMILY_CORE: &[Q] = &[
             "IDV",
             "Appellate",
             "Other",
-            "Unsure",
         ]),
     )
     .when(FILED),
@@ -194,13 +193,12 @@ const FAMILY_CORE: &[Q] = &[
         Text,
     )
     .when(FILED),
-    Q::new("Next court date", "Next court date", Date).optional(),
+    Q::new("Next court date", "Next court date", DateOrUnsure),
     Q::new(
         "Other filing or response deadline",
         "Other filing / service / response deadline",
-        Date,
+        DateOrUnsure,
     )
-    .optional()
     .when(FILED),
     Q::new(
         "Current counsel status",
@@ -210,7 +208,6 @@ const FAMILY_CORE: &[Q] = &[
             "Pro se",
             "Consultation only",
             "Seeking counsel",
-            "Unsure",
         ]),
     ),
     Q::new("Current lawyer", "Current lawyer name / organization", Text).when(ShowWhen::AnswerIs {
@@ -224,14 +221,14 @@ const FAMILY_CORE: &[Q] = &[
     ),
     Q::new(
         "Attorney for Child",
-        "Attorney for Child",
+        "Attorney for Child (attorney representing the child)",
         Select(YES_NO_UNSURE),
     )
     .when(CUSTODY_BRANCH),
     Q::new(
         "Current orders",
         "Current temporary / final orders",
-        MultiSelect(&["None", "Temporary", "Final", "Multiple", "Unsure"]),
+        MultiSelect(&["None", "Temporary", "Final", "Multiple"]),
     ),
     Q::new(
         "Desired relief",
@@ -253,7 +250,6 @@ const FAMILY_CORE: &[Q] = &[
             "Exclusive occupancy",
             "Counsel fees",
             "Other",
-            "Unsure",
         ]),
     ),
     Q::new(

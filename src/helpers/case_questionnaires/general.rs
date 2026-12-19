@@ -10,11 +10,17 @@ use super::{
 
 const YES_NO: &[&str] = &["Yes", "No"];
 const YES_NO_UNSURE: &[&str] = &["Yes", "No", "Unsure"];
-const YES_NO_UNSURE_DECLINED: &[&str] = &["Yes", "No", "Unsure", "Declined"];
 const SAFETY_STATUS: &[&str] = &["Yes", "No", "Unsure", "Not ready", "Declined"];
+
+/// The screen's opening question, asked of everyone.
+const DV_SCREEN: &str = "Experiencing domestic violence or abuse";
 
 /// The abuse-screen questions all share this trigger.
 const SAFETY_TRIGGER: ShowWhen = ShowWhen::Any(&[
+    ShowWhen::AnswerIs {
+        key: DV_SCREEN,
+        values: &["Yes", "Unsure"],
+    },
     ShowWhen::AnswerIs {
         key: "Feels safe where staying today",
         values: &["No", "Unsure"],
@@ -41,12 +47,6 @@ const SECTION_1: &[Q] = &[
     Q::new("Preferred name", "Preferred name", Text),
     Q::new("Date of birth", "Date of birth", Date),
     Q::new(
-        "Date of birth status",
-        "If the date of birth is not known",
-        Select(&["Provided above", "Unknown", "Declined"]),
-    )
-    .optional(),
-    Q::new(
         "Gender",
         "Gender",
         SelectOther(&[
@@ -58,12 +58,6 @@ const SECTION_1: &[Q] = &[
             "Declined",
         ]),
     ),
-    Q::new(
-        "Pronouns",
-        "Pronouns",
-        SelectOther(&["She/her", "He/him", "They/them", "Other", "Declined"]),
-    )
-    .optional(),
     Q::new(
         "Preferred language",
         "Preferred language",
@@ -252,12 +246,6 @@ const CHILD_FIELDS: &[Q] = &[
     Q::new("full name", "Full name", Text),
     Q::new("date of birth", "Date of birth", Date),
     Q::new(
-        "date of birth status",
-        "Date of birth status",
-        Select(&["Exact", "Approximate", "Unknown"]),
-    )
-    .optional(),
-    Q::new(
         "gender",
         "Gender",
         SelectOther(&[
@@ -274,31 +262,51 @@ const CHILD_FIELDS: &[Q] = &[
         "Lives with client",
         SelectOther(&["Full time", "Part time", "No", "Other"]),
     ),
-    Q::new("school or daycare", "School / daycare", Text)
-        .optional()
-        .help("Name, or N/A."),
+    Q::new(
+        "school or daycare",
+        "School / daycare",
+        Select(&["Daycare", "Pre-K", "Elementary", "College"]),
+    ),
     Q::new(
         "educational supports",
         "IEP / 504 / educational supports",
-        Select(&["Yes", "No", "Unsure", "N/A"]),
-    )
-    .optional(),
+        Select(YES_NO),
+    ),
+    Q::new(
+        "has medical or developmental needs",
+        "Medical / developmental / behavioral / sensory / access needs",
+        Select(YES_NO),
+    ),
+    // Keeps the key the free-text answer always used, so earlier answers stay put.
     Q::new(
         "medical or developmental needs",
-        "Medical / developmental / behavioral / sensory / access needs",
+        "If yes, what are the needs?",
         TextArea,
     )
-    .optional(),
+    .when(ShowWhen::AnswerIs {
+        key: "has medical or developmental needs",
+        values: &["Yes"],
+    }),
     Q::new(
         "included in current court case",
         "Included in current court case",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "included in supervised visitation",
-        "Included in supervised visitation / safe exchange",
-        Select(YES_NO_UNSURE),
-    ),
+        "Is the child included in any supervised visitation or safe exchanges?",
+        Select(YES_NO),
+    )
+    .help("Through any program, not only Mommy's Heart."),
+    Q::new(
+        "supervised visitation conditions",
+        "If yes, what are the conditions of the supervised visits or exchanges? (Where do they occur and who supervises?)",
+        TextArea,
+    )
+    .when(ShowWhen::AnswerIs {
+        key: "included in supervised visitation",
+        values: &["Yes"],
+    }),
 ];
 
 const CHILD_REPEAT: &[RepeatGroup] = &[RepeatGroup {
@@ -355,14 +363,23 @@ const SECTION_5: &[Q] = &[
     Q::new(
         "LGBTQIA+ identity",
         "LGBTQIA+ identity",
-        Select(YES_NO_UNSURE_DECLINED),
+        Select(&["Yes", "No", "Declined"]),
     )
     .optional(),
     Q::new(
         "Disability or access condition",
         "Disability / access condition",
-        Select(YES_NO_UNSURE_DECLINED),
+        Select(YES_NO),
     ),
+    Q::new(
+        "Reported disability",
+        "If yes, what is the reported disability?",
+        TextArea,
+    )
+    .when(ShowWhen::AnswerIs {
+        key: "Disability or access condition",
+        values: &["Yes"],
+    }),
     Q::new(
         "Accommodation requested",
         "Accommodation requested",
@@ -408,11 +425,7 @@ const SECTION_5: &[Q] = &[
         key: "Immigrant identity",
         values: &["Yes", "Unsure"],
     }),
-    Q::new(
-        "Veteran status",
-        "Veteran status",
-        Select(&["Yes", "No", "Declined"]),
-    ),
+    Q::new("Veteran status", "Veteran status", Select(YES_NO)),
 ];
 
 // ── Section 6: income, employment, benefits ──────────────────────────────────
@@ -565,8 +578,7 @@ const SECTION_6: &[Q] = &[
             "Partially verified",
             "Unknown",
         ]),
-    )
-    .optional(),
+    ),
     Q::new(
         "Benefits currently received",
         "Benefits currently received",
@@ -581,7 +593,7 @@ const SECTION_6: &[Q] = &[
     Q::new(
         "Help with benefits requested",
         "Help with benefits requested",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Number of other household earners",
@@ -610,7 +622,6 @@ const SECTION_7: &[Q] = &[
             "At risk of eviction",
             "Unsheltered",
             "Other",
-            "Declined",
         ]),
     ),
     Q::new(
@@ -621,17 +632,17 @@ const SECTION_7: &[Q] = &[
     Q::new(
         "Eviction or utility papers",
         "Eviction / housing court / utility papers",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Enough food for several days",
         "Enough food for the household for the next several days",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Enough income for monthly expenses",
         "Enough income for basic monthly expenses",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
 ];
 
@@ -670,18 +681,17 @@ const SECTION_8: &[Q] = &[
             "Somewhat difficult",
             "Very difficult",
             "Need significant help",
-            "Unsure",
         ]),
     ),
     Q::new(
         "Reliable childcare",
         "Reliable childcare",
-        Select(&["Yes", "No", "Sometimes", "Unsure", "N/A"]),
+        Select(&["Yes", "No", "Sometimes", "N/A"]),
     ),
     Q::new(
         "Reliable transportation",
         "Reliable transportation",
-        Select(&["Yes", "No", "Sometimes", "Unsure"]),
+        Select(&["Yes", "No", "Sometimes"]),
     ),
     Q::new(
         "Digital access level",
@@ -726,15 +736,13 @@ const SECTION_8: &[Q] = &[
             "Difficult but manageable",
             "Very difficult",
             "Overwhelmed",
-            "Unsure",
         ]),
     ),
     Q::new(
         "Trusted support person available",
         "Trusted support person available",
-        Select(&["Yes", "Sometimes", "No", "Unsure", "Declined"]),
-    )
-    .optional(),
+        Select(&["Yes", "Sometimes", "No", "Unsure"]),
+    ),
     Q::new(
         "What is going well",
         "What is going well / stable",
@@ -751,74 +759,79 @@ const SECTION_8: &[Q] = &[
 
 const SECTION_9: &[Q] = &[
     Q::new(
+        DV_SCREEN,
+        "Have you or are you currently experiencing domestic violence or abuse?",
+        Select(YES_NO_UNSURE),
+    ),
+    Q::new(
         "Feels safe where staying today",
         "Feels safe where staying today",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     ),
     Q::new(
         "Fear of current or former partner, family, or household member",
         "Fear of current / former partner, family, or household member",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     ),
     Q::new("Physical abuse", "Physical abuse", Select(SAFETY_STATUS)).when(SAFETY_TRIGGER),
     Q::new(
         "Strangulation or suffocation",
         "Strangulation / suffocation",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Sexual violence or coercion",
         "Sexual violence / coercion",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Psychological or emotional abuse",
         "Psychological / emotional abuse",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Financial or economic abuse",
         "Financial / economic abuse",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Coercive control or isolation",
         "Coercive control / isolation",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Stalking or monitoring",
         "Stalking / monitoring",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Technology-facilitated abuse",
         "Technology-facilitated abuse",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Threats or intimidation",
         "Threats / intimidation / threats to kill",
-        Select(SAFETY_STATUS),
+        Select(YES_NO),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Immigration-related abuse",
         "Immigration-related abuse / threats involving ICE or immigration authorities",
-        Select(SAFETY_STATUS),
+        Select(YES_NO),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Court or litigation abuse",
         "Court / custody / litigation abuse",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
@@ -845,27 +858,25 @@ const SECTION_9: &[Q] = &[
             "Within 1 year",
             "More than 1 year",
             "Ongoing",
-            "Unsure",
-            "Not ready",
         ]),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Weapons or threatened weapon",
         "Weapons / threatened weapon",
-        Select(&["Yes", "No", "Unsure", "Not ready"]),
+        Select(YES_NO),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Order of Protection",
         "Order of Protection",
-        Select(&["Current", "Past", "Never", "Unsure"]),
+        Select(&["Current", "Past", "Never"]),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Safety planning requested",
         "Safety planning requested",
-        Select(&["Yes", "No", "Unsure", "Not now"]),
+        Select(&["Yes", "No", "Not now"]),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
@@ -881,16 +892,13 @@ const SECTION_9: &[Q] = &[
             "Family member",
             "Household member",
             "Other",
-            "Unsure",
-            "Not ready",
-            "Declined",
         ]),
     )
     .when(SAFETY_TRIGGER),
     Q::new(
         "Children affected",
         "Children present, exposed, threatened, or otherwise affected",
-        Select(SAFETY_STATUS),
+        Select(YES_NO_UNSURE),
     )
     .when(SAFETY_TRIGGER),
 ];
@@ -901,27 +909,27 @@ const SECTION_10: &[Q] = &[
     Q::new(
         "Family or matrimonial legal help needed",
         "Family / matrimonial legal help needed",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Immigration help needed",
         "Immigration help needed",
-        Select(YES_NO_UNSURE_DECLINED),
+        Select(YES_NO),
     ),
     Q::new(
         "Mental health support wanted",
-        "Mental health / counseling support wanted, or functioning affected",
-        Select(&["Yes", "No", "Unsure", "Maybe later", "Declined"]),
+        "Mental health / counseling support wanted",
+        Select(&["Yes", "No", "Maybe later"]),
     ),
     Q::new(
         "Employment help wanted",
         "Employment / career / training help wanted",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Supervised visitation needed",
         "Supervised visitation / monitored or safe exchange ordered, requested, or being considered",
-        Select(YES_NO_UNSURE),
+        Select(YES_NO),
     ),
     Q::new(
         "Resource or stabilization help needed",
@@ -987,7 +995,7 @@ pub const GENERAL_QUESTIONNAIRE: CaseQuestionnaire = CaseQuestionnaire {
         ),
         QuestionnaireBlock::new(
             "9. Domestic violence and safety screen",
-            "The first two questions are asked of everyone; the rest appear if either indicates a concern.",
+            "The first three questions are asked of everyone; the rest appear if any of them indicates a concern.",
             SECTION_9,
         ),
         QuestionnaireBlock::new(
