@@ -10,8 +10,10 @@ use crate::helpers::case_questionnaires::{
     required_followups, validate_answers, CaseQuestionnaire, QuestionnaireBlock,
     QuestionnaireInput, QuestionnaireQuestion, GENERAL_QUESTIONNAIRE,
 };
-use crate::helpers::format::date_long;
-use crate::server_fns::case_properties::{self, CaseProperty, QuestionnaireSubmission};
+use crate::helpers::format::{clock_label, date_long};
+use crate::server_fns::case_properties::{
+    self, CaseProperty, QuestionnaireSubmission, QuestionnaireVersion,
+};
 use crate::server_fns::contacts::search_active_contacts;
 use crate::server_fns::err_text;
 use crate::server_fns::organizations::search_active_organizations;
@@ -579,6 +581,7 @@ fn questionnaire_card(
                 view! {
                     <Show when=move || expanded.get() && !editing.get()>
                         {move || answers_view(questionnaire, &answers.get())}
+                        {version_history(case_sv, questionnaire, can_complete, on_saved)}
                     </Show>
                 }
             })}
@@ -653,6 +656,170 @@ fn submission_dates(
             text.push_str(&format!(" \u{b7} Changed {dates}"));
         }
         Some(view! { <p class="mt-1 text-xs text-slate-500">{text}</p> })
+    }
+}
+
+/// Earlier saved versions of a questionnaire, each viewable and restorable.
+fn version_history(
+    case_id: StoredValue<String>,
+    questionnaire: &'static CaseQuestionnaire,
+    can_restore: bool,
+    on_saved: Callback<()>,
+) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let versions = RwSignal::new(None::<Vec<QuestionnaireVersion>>);
+    let shown = RwSignal::new(None::<i64>);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(String::new());
+
+    let toggle = move |_| {
+        open.update(|value| *value = !*value);
+        if open.get_untracked() && versions.get_untracked().is_none() {
+            spawn_local(async move {
+                match case_properties::list_questionnaire_versions(
+                    case_id.get_value(),
+                    questionnaire.slug.to_string(),
+                )
+                .await
+                {
+                    Ok(found) => {
+                        let _ = versions.try_set(Some(found));
+                    }
+                    Err(e) => {
+                        let _ = error.try_set(err_text(e));
+                    }
+                }
+            });
+        }
+    };
+    let restore = move |version_id: i64, saved_at: String| {
+        if busy.get_untracked()
+            || !confirm(&format!(
+                "Restore the answers saved {saved_at}? The current answers stay in the history."
+            ))
+        {
+            return;
+        }
+        busy.set(true);
+        error.set(String::new());
+        spawn_local(async move {
+            match case_properties::restore_questionnaire_version(
+                case_id.get_value(),
+                questionnaire.slug.to_string(),
+                version_id,
+            )
+            .await
+            {
+                Ok(()) => on_saved.run(()),
+                Err(e) => {
+                    let _ = error.try_set(err_text(e));
+                    let _ = busy.try_set(false);
+                }
+            }
+        });
+    };
+
+    view! {
+        <div class="mt-4 border-t border-slate-800 pt-3">
+            <button
+                type="button"
+                on:click=toggle
+                aria-expanded=move || open.get().to_string()
+                class="text-xs font-medium text-primary-300 hover:text-primary-200"
+            >
+                {move || if open.get() { "Hide version history" } else { "Version history" }}
+            </button>
+            <Show when=move || !error.get().is_empty()>
+                <p class="mt-2 text-xs text-rose-300" role="alert">{move || error.get()}</p>
+            </Show>
+            <Show when=move || open.get()>
+                {move || match versions.get() {
+                    None => view! { <p class="mt-2 text-xs text-slate-500">"Loading\u{2026}"</p> }.into_any(),
+                    Some(list) if list.is_empty() => view! {
+                        <p class="mt-2 text-xs text-slate-500">
+                            "No earlier versions yet. Versions are kept from now on, each time the answers are changed."
+                        </p>
+                    }
+                    .into_any(),
+                    Some(list) => {
+                        let items = list
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, version)| {
+                                let id = version.id;
+                                let saved_at = format!(
+                                    "{}, {}",
+                                    date_long(&version.saved_at),
+                                    clock_label(&version.saved_at)
+                                );
+                                let who = if version.saved_by.is_empty() {
+                                    "Earlier answers".to_string()
+                                } else {
+                                    version.saved_by.clone()
+                                };
+                                let label = if index == 0 {
+                                    format!("{saved_at} \u{b7} {who} (current)")
+                                } else {
+                                    format!("{saved_at} \u{b7} {who}")
+                                };
+                                let restored_note = version
+                                    .restored_from
+                                    .map(|_| " \u{b7} restored an earlier version");
+                                let answers = version.answers.into_iter().collect::<BTreeMap<_, _>>();
+                                view! {
+                                    <li class="py-2">
+                                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                                            <span class="text-slate-300">{label}{restored_note}</span>
+                                            <button
+                                                type="button"
+                                                on:click=move |_| shown.update(|current| {
+                                                    *current = if *current == Some(id) { None } else { Some(id) }
+                                                })
+                                                class="font-medium text-primary-300 hover:text-primary-200"
+                                            >
+                                                {move || if shown.get() == Some(id) { "Hide answers" } else { "Show answers" }}
+                                            </button>
+                                            {(can_restore && index > 0).then(|| {
+                                                let saved_at = saved_at.clone();
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        on:click=move |_| restore(id, saved_at.clone())
+                                                        prop:disabled=move || busy.get()
+                                                        class="rounded-full border border-slate-700 px-2 py-0.5 font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                                                    >
+                                                        "Restore"
+                                                    </button>
+                                                }
+                                            })}
+                                        </div>
+                                        <Show when=move || shown.get() == Some(id)>
+                                            {answers_view(questionnaire, &answers)}
+                                        </Show>
+                                    </li>
+                                }
+                            })
+                            .collect_view();
+                        view! { <ul class="mt-2 divide-y divide-slate-800">{items}</ul> }.into_any()
+                    }
+                }}
+            </Show>
+        </div>
+    }
+}
+
+/// Browser `confirm`, or a refusal during SSR where no dialog exists.
+fn confirm(message: &str) -> bool {
+    #[cfg(feature = "hydrate")]
+    {
+        web_sys::window()
+            .and_then(|window| window.confirm_with_message(message).ok())
+            .unwrap_or(false)
+    }
+    #[cfg(not(feature = "hydrate"))]
+    {
+        let _ = message;
+        false
     }
 }
 
