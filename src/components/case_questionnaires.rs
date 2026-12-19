@@ -574,20 +574,6 @@ fn questionnaire_card(
     .into_any()
 }
 
-/// Whether a question is shown where it is stored: a repeat entry's field
-/// ("Child 2 gender") is judged by that entry's own answers.
-fn shown_at(
-    question: QuestionnaireQuestion,
-    storage_key: &str,
-    values: &BTreeMap<String, String>,
-) -> bool {
-    let entry = storage_key
-        .strip_suffix(question.key)
-        .map(str::trim_end)
-        .unwrap_or_default();
-    question.show_when.holds_in_entry(values, entry)
-}
-
 /// One display block: its heading and the questions and repeat groups currently
 /// visible within it.
 /// One display block: its heading, questions, and repeat groups.
@@ -1094,4 +1080,18 @@ fn question_control(
         </div>
     }
     .into_any()
+}
+
+/// Whether a question is shown where it is stored: a repeat entry's field
+/// ("Child 2 gender") is judged by that entry's own answers.
+fn shown_at(
+    question: QuestionnaireQuestion,
+    storage_key: &str,
+    values: &BTreeMap<String, String>,
+) -> bool {
+    let entry = storage_key
+        .strip_suffix(question.key)
+        .map(str::trim_end)
+        .unwrap_or_default();
+    question.show_when.holds_in_entry(values, entry)
 }
