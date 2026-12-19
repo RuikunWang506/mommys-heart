@@ -78,9 +78,17 @@ pub enum ShowWhen {
 impl ShowWhen {
     /// Whether this condition holds for the answers given so far.
     pub fn holds(&self, answers: &BTreeMap<String, String>) -> bool {
+        self.holds_in_entry(answers, "")
+    }
+
+    /// As [`Self::holds`] for a field of one repeat entry (`entry` is e.g.
+    /// "Child 2"): a key answered within that entry reads the entry's answer.
+    pub fn holds_in_entry(&self, answers: &BTreeMap<String, String>, entry: &str) -> bool {
         let answer = |key: &str| {
-            answers
-                .get(key)
+            let own = (!entry.is_empty())
+                .then(|| answers.get(&format!("{entry} {key}")))
+                .flatten();
+            own.or_else(|| answers.get(key))
                 .map(|value| value.trim())
                 .unwrap_or_default()
                 .to_string()
@@ -101,9 +109,9 @@ impl ShowWhen {
             ShowWhen::CountAbove { key, than } => {
                 answer(key).parse::<i64>().map(|n| n > *than).unwrap_or(false)
             }
-            ShowWhen::Any(conditions) => {
-                conditions.iter().any(|condition| condition.holds(answers))
-            }
+            ShowWhen::Any(conditions) => conditions
+                .iter()
+                .any(|condition| condition.holds_in_entry(answers, entry)),
         }
     }
 }
@@ -186,6 +194,18 @@ impl RepeatGroup {
     /// "Child 2 date of birth". One-based to match how people count.
     pub fn field_key(&self, index: usize, field: &QuestionnaireQuestion) -> String {
         format!("{} {} {}", self.noun, index + 1, field.key)
+    }
+
+    /// Whether one entry's field is shown, judged by that entry's own answers.
+    pub fn field_shown(
+        &self,
+        index: usize,
+        field: &QuestionnaireQuestion,
+        answers: &BTreeMap<String, String>,
+    ) -> bool {
+        field
+            .show_when
+            .holds_in_entry(answers, &format!("{} {}", self.noun, index + 1))
     }
 
     /// The label shown for one field of one entry.
@@ -277,7 +297,7 @@ impl CaseQuestionnaire {
             for repeat in block.repeats {
                 for index in 0..repeat.entries(answers) {
                     for field in repeat.fields {
-                        if field.show_when.holds(answers) {
+                        if repeat.field_shown(index, field, answers) {
                             fields.push((repeat.field_key(index, field), field));
                         }
                     }

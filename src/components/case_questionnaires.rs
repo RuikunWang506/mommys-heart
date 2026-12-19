@@ -574,6 +574,20 @@ fn questionnaire_card(
     .into_any()
 }
 
+/// Whether a question is shown where it is stored: a repeat entry's field
+/// ("Child 2 gender") is judged by that entry's own answers.
+fn shown_at(
+    question: QuestionnaireQuestion,
+    storage_key: &str,
+    values: &BTreeMap<String, String>,
+) -> bool {
+    let entry = storage_key
+        .strip_suffix(question.key)
+        .map(str::trim_end)
+        .unwrap_or_default();
+    question.show_when.holds_in_entry(values, entry)
+}
+
 /// One display block: its heading and the questions and repeat groups currently
 /// visible within it.
 /// One display block: its heading, questions, and repeat groups.
@@ -636,9 +650,9 @@ fn block_view(
                                             answers,
                                         );
                                         let hidden = move || {
-                                            if answers
-                                                .with(|values| field.show_when.holds(values))
-                                            {
+                                            if answers.with(|values| {
+                                                repeat.field_shown(index, &field, values)
+                                            }) {
                                                 ""
                                             } else {
                                                 "hidden"
@@ -687,8 +701,9 @@ fn DirectoryLookup(
         });
     };
 
-    let required_now =
-        move || question.required && answers.with(|values| question.show_when.holds(values));
+    let required_now = move || {
+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+    };
 
     let results = RwSignal::new(Vec::<(String, String)>::new());
     let open = RwSignal::new(false);
@@ -855,8 +870,9 @@ fn SelectOtherControl(
             values.insert(key.get_value(), value);
         });
     };
-    let required_now =
-        move || question.required && answers.with(|values| question.show_when.holds(values));
+    let required_now = move || {
+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+    };
 
     // A stored value that is not one of the options is free text already.
     let is_other = move || {
@@ -922,8 +938,9 @@ fn question_control(
     // Only require what is visible: the browser refuses to submit a form with an
     // invalid `required` field, and cannot focus one inside a hidden container,
     // so a hidden-but-required field silently blocks the whole questionnaire.
-    let required_now =
-        move || question.required && answers.with(|values| question.show_when.holds(values));
+    let required_now = move || {
+        question.required && answers.with(|values| shown_at(question, &key.get_value(), values))
+    };
 
     let text_input = move |kind: &'static str| {
         view! {
