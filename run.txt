@@ -9,13 +9,16 @@ migrations: 65 questionnaire versions
 63 volunteer applicant contacts
 61 contact mail images
 logged in as admin@mommysheart.org -> http://127.0.0.1:3000/cases
-=== backfill
-SQL> SELECT coalesce(a.contact_id,'NONE')||' created='||a.contact_created FROM volunteer_applicants a WHERE a.id='va-t2'
-ct-9019 created=true
-bo contact after restart: ct-9019 created=true
-contacts search Backfill hits=1
-dialog: Withdraw this approval? Their setup link stops working, the contact made for them is archived, and they would need to apply again.
-SQL> SELECT a.status||' contact archived='||c.archived FROM volunteer_applicants a JOIN contacts c ON c.id=a.contact_id WHERE
-denied contact archived=true
-after withdraw: denied contact archived=true
+=== child_conditions
+SQL> DELETE FROM case_properties WHERE case_id='c-2' AND section=$s$Questionnaire: General intake$s$
+DELETE 0
+child 1 conditions visible=True
+child 2 conditions visible=False
+child 1 medical details visible=False
+child 2 medical details visible=True
+shot /tmp/uo/shots/01_child_conditions.png
+school options: ['Select an answer', 'Daycare', 'Pre-K', 'Elementary', 'Middle school', 'High school', 'College', 'Not in school']
+pronouns present=0
+dv first question present=1
+physical abuse visible before=False after dv yes=True
 page errors: []
