@@ -320,7 +320,7 @@ fn OrganizationDirectory() -> impl IntoView {
                 on:click=apply
                 class="mt-3 rounded-full bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600"
             >
-                "Apply filters"
+                "Search"
             </button>
 
             <div class="mt-4">

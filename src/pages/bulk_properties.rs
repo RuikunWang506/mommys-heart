@@ -555,7 +555,7 @@ fn BulkPropertiesWorkspace() -> impl IntoView {
                     <div>
                         <h2 class="text-lg font-semibold text-slate-100">"2. Find and select records"</h2>
                         <p class="mt-1 text-sm text-slate-500">
-                            "Filters apply when you press Apply filters, and the list shows each record's current value for the property above."
+                            "Filters apply when you press Search, and the list shows each record's current value for the property above."
                         </p>
                     </div>
                     <span class="rounded-full bg-primary-500/15 px-3 py-1 text-sm font-semibold text-primary-300">
@@ -661,7 +661,7 @@ fn BulkPropertiesWorkspace() -> impl IntoView {
                     on:click=apply_filters
                     class="mt-3 rounded-full bg-primary-500 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-600 disabled:opacity-50"
                 >
-                    "Apply filters"
+                    "Search"
                 </button>
 
                 <div class="mt-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
