@@ -49,6 +49,7 @@ jobs:
         with:
           ref: ${{ env.BRANCH }}
           path: app
+          fetch-depth: 0
 
       - name: Install toolchain and cargo-leptos
         working-directory: app
@@ -58,6 +59,17 @@ jobs:
           curl -L --proto '=https' --tlsv1.2 -sSf --retry 5 --retry-all-errors \
             https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
           cargo binstall -y --locked cargo-leptos@0.3.7
+
+      - name: rustfmt on changed files
+        working-directory: app
+        run: |
+          mkdir -p ../out
+          git fetch -q https://github.com/craigloewen-msft/mommys-heart main
+          files=$(git diff --name-only FETCH_HEAD...HEAD -- '*.rs')
+          echo "changed: $files" > ../out/fmt.txt
+          rustup component add rustfmt >/dev/null 2>&1
+          rustfmt --edition 2021 --check $files >> ../out/fmt.txt 2>&1; echo "FMT_EXIT $?" >> ../out/fmt.txt
+          cat ../out/fmt.txt | head -80
 
       - uses: Swatinem/rust-cache@v2
         with:
