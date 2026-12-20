@@ -21,7 +21,7 @@ def rows():
     return page.get_by_role("group", name="Volunteers to add").locator("label").count()
 
 def open_picker():
-    page.goto(BASE + "/cases/c-1"); settle(page)
+    page.goto(BASE + "/cases?case=c-1&tab=overview"); settle(page); page.wait_for_timeout(2500)
     page.get_by_role("button", name="Edit case team").click()
     page.get_by_text("Add people").wait_for(timeout=15000)
     page.wait_for_timeout(2500)
