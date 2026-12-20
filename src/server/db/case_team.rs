@@ -64,9 +64,15 @@ pub async fn members(case_id: &str) -> Result<Vec<CaseTeamMember>, sqlx::Error> 
 }
 
 /// Volunteers and operations admins matching `search`, the people who can be
-/// added to a case team. Site admins already see every case, so they are left out.
-pub async fn search_assignable(search: &str, limit: i64) -> Result<Vec<UserSummary>, sqlx::Error> {
+/// added to a case team, one page at a time, plus how many match in all. Site
+/// admins already see every case, so they are left out.
+pub async fn search_assignable(
+    search: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<UserSummary>, i64), sqlx::Error> {
     let limit = limit.clamp(1, 50);
+    let offset = offset.max(0);
     let term = search.trim();
     let pattern = (!term.is_empty()).then(|| {
         format!(
@@ -76,24 +82,29 @@ pub async fn search_assignable(search: &str, limit: i64) -> Result<Vec<UserSumma
                 .replace('_', "\\_")
         )
     });
-    let rows: Vec<(String, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, first_name, last_name, role, information_management_access
-         FROM users
+    const MATCHES: &str = "FROM users
          WHERE role IN ('volunteer', 'operations_admin')
            AND ($1::text IS NULL
                 OR first_name ILIKE $1
                 OR last_name ILIKE $1
                 OR (first_name || ' ' || last_name) ILIKE $1
-                OR email ILIKE $1)
+                OR email ILIKE $1)";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {MATCHES}"))
+        .bind(&pattern)
+        .fetch_one(pool())
+        .await?;
+    let rows: Vec<(String, String, String, String, bool)> = sqlx::query_as(&format!(
+        "SELECT id, first_name, last_name, role, information_management_access {MATCHES}
          ORDER BY lower(first_name), lower(last_name), id
-         LIMIT $2",
-    )
+         LIMIT $2 OFFSET $3"
+    ))
     .bind(&pattern)
     .bind(limit)
+    .bind(offset)
     .fetch_all(pool())
     .await?;
 
-    Ok(rows
+    let people = rows
         .into_iter()
         .map(
             |(id, first_name, last_name, role, information_management_access)| UserSummary {
@@ -104,7 +115,8 @@ pub async fn search_assignable(search: &str, limit: i64) -> Result<Vec<UserSumma
                 information_management_access,
             },
         )
-        .collect())
+        .collect();
+    Ok((people, total))
 }
 
 /// Apply several users' changes on one case in a single transaction: `Some`

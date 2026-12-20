@@ -106,6 +106,8 @@ pub fn CaseTeam(
     let search = RwSignal::new(String::new());
     let candidates = RwSignal::new(Vec::<UserSummary>::new());
     let candidates_loading = RwSignal::new(false);
+    let candidates_total = RwSignal::new(0i64);
+    let loading_more = RwSignal::new(false);
     let selected = RwSignal::new(Vec::<String>::new());
     let preset = RwSignal::new(CasePreset::Contributor.slug().to_string());
     let search_generation = RwSignal::new(0u64);
@@ -122,14 +124,51 @@ pub fn CaseTeam(
         search_generation.update(|generation| *generation += 1);
         let generation = search_generation.get_untracked();
         spawn_local(async move {
-            let response = crate::server_fns::case_team::search_assignable_users(query).await;
+            let response = crate::server_fns::case_team::search_assignable_users(query, 0).await;
             if search_generation.get_untracked() != generation {
                 return;
             }
-            candidates.set(response.unwrap_or_default());
+            let page = response.unwrap_or_default();
+            candidates_total.set(page.total);
+            candidates.set(page.people);
             candidates_loading.set(false);
+            loading_more.set(false);
         });
     });
+
+    let has_more = move || {
+        let shown = candidates.with(Vec::len) as i64;
+        shown > 0 && shown < candidates_total.get()
+    };
+
+    // Load the next batch for the same search. A new search makes the answer stale.
+    let show_more = move |_| {
+        if loading_more.get_untracked() || candidates_loading.get_untracked() {
+            return;
+        }
+        loading_more.set(true);
+        let generation = search_generation.get_untracked();
+        let query = search.get_untracked();
+        let offset = candidates.with_untracked(Vec::len) as i64;
+        spawn_local(async move {
+            let response =
+                crate::server_fns::case_team::search_assignable_users(query, offset).await;
+            if search_generation.get_untracked() != generation {
+                return;
+            }
+            if let Ok(page) = response {
+                candidates_total.set(page.total);
+                candidates.update(|people| {
+                    for user in page.people {
+                        if !people.iter().any(|existing| existing.id == user.id) {
+                            people.push(user);
+                        }
+                    }
+                });
+            }
+            loading_more.set(false);
+        });
+    };
 
     // People not already in the draft (removed rows count as in it: "Undo remove" restores them).
     let available = Memo::new(move |_| {
@@ -494,8 +533,8 @@ pub fn CaseTeam(
                         if people.is_empty() {
                             let text = if candidates_loading.get() {
                                 "Loading…"
-                            } else if candidates.with(|people| people.len() as i64 >= ASSIGNABLE_SEARCH_LIMIT) {
-                                "Everyone shown is already on this case. Type a name or email to find someone else."
+                            } else if has_more() {
+                                "Everyone shown is already on this case. Click Show more, or type a name or email."
                             } else if search.get().trim().is_empty() {
                                 "Everyone available is already on this case."
                             } else {
@@ -536,14 +575,30 @@ pub fn CaseTeam(
                             .into_any()
                     }}
                 </div>
-                <Show when=move || {
-                    candidates.with(|people| people.len() as i64 >= ASSIGNABLE_SEARCH_LIMIT)
-                }>
-                    <p class="mt-1 text-xs text-slate-500">
-                        {format!(
-                            "Showing the first {ASSIGNABLE_SEARCH_LIMIT} people. Type a name or email to find someone else."
-                        )}
-                    </p>
+                <Show when=move || { candidates_total.get() > ASSIGNABLE_SEARCH_LIMIT }>
+                    <div class="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span>
+                            {move || {
+                                let shown = candidates.with(Vec::len);
+                                let total = candidates_total.get();
+                                if (shown as i64) < total {
+                                    format!("Showing {shown} of {total} people. Type a name or email to narrow the list.")
+                                } else {
+                                    format!("Showing all {total} people.")
+                                }
+                            }}
+                        </span>
+                        <Show when=has_more>
+                            <button
+                                type="button"
+                                on:click=show_more
+                                prop:disabled=move || loading_more.get()
+                                class="font-medium text-primary-500 hover:text-primary-600 disabled:opacity-50"
+                            >
+                                {move || if loading_more.get() { "Loading…" } else { "Show more" }}
+                            </button>
+                        </Show>
+                    </div>
                 </Show>
                 <div class="mt-3 flex flex-wrap items-center gap-3">
                     <button

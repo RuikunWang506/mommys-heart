@@ -45,20 +45,31 @@ pub async fn load_case_team(case_id: String) -> Result<Vec<CaseTeamMember>, Serv
 }
 
 /// How many people the case-team search returns at once. The list is meant to
-/// be narrowed by typing a name or email, not scrolled through in full.
+/// be narrowed by typing a name or email; "Show more" loads the next batch.
 pub const ASSIGNABLE_SEARCH_LIMIT: i64 = 25;
 
-/// Volunteers and operations admins who can be added to a case team.
+/// One batch of people who can be added to a case, and how many match in all.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AssignablePage {
+    pub people: Vec<UserSummary>,
+    pub total: i64,
+}
+
+/// Volunteers and operations admins who can be added to a case team, starting at `offset`.
 #[server(prefix = "/api")]
-pub async fn search_assignable_users(query: String) -> Result<Vec<UserSummary>, ServerFnError> {
+pub async fn search_assignable_users(
+    query: String,
+    offset: i64,
+) -> Result<AssignablePage, ServerFnError> {
     use crate::server::db::case_team;
     use crate::server::permissions::{require_operations_admin, require_user};
 
     let actor = require_user().await?;
     require_operations_admin(&actor)?;
-    case_team::search_assignable(&query, ASSIGNABLE_SEARCH_LIMIT)
+    let (people, total) = case_team::search_assignable(&query, ASSIGNABLE_SEARCH_LIMIT, offset)
         .await
-        .map_err(ServerFnError::new)
+        .map_err(ServerFnError::new)?;
+    Ok(AssignablePage { people, total })
 }
 
 /// Save several people's access to one case in one go. Each change is
