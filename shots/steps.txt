@@ -1,0 +1,41 @@
+=== setup
+logged in as admin@mommysheart.org -> http://127.0.0.1:3000/cases
+SQL> INSERT INTO users (id, first_name, last_name, email, password_hash, role) SELECT 'tv-' || g, 'Test', 'Volunteer ' || lpa
+INSERT 0 40
+SQL> SELECT count(*) FROM users WHERE role IN ('volunteer','operations_admin')
+44
+assignable total: 44
+=== first_page
+shot out/shots/01_picker_first_page.png
+rows: 23
+footer: Showing 25 of 44 people. Type a name or email to narrow the list.
+Show more
+snap picker_first_page http://127.0.0.1:3000/cases?case=c-1&tab=overview
+=== show_more
+rows after show more: 42
+footer after show more: Showing all 44 people.
+shot out/shots/03_picker_after_show_more.png
+rows after loading all: 42 (extra clicks 0)
+footer after all: Showing all 44 people.
+shot out/shots/04_picker_all_loaded.png
+=== add_from_later_page
+Volunteer 40 visible: 1
+Volunteer 40 still in picker: 0
+shot out/shots/05_added_volunteer_40.png
+=== search_paging
+search 'Test Volunteer' rows: 25 footer: Showing 25 of 40 people. Type a name or email to narrow the list.
+Show more
+shot out/shots/06_search_many.png
+search show more rows: 39 footer: Showing all 40 people.
+search 'Volunteer 07' rows: 1 show more buttons: 0
+footer: Add selected
+Select all shown
+Added people appear above. Nothing is saved until you click Save.
+shot out/shots/07_search_one.png
+=== few_people
+SQL> DELETE FROM users WHERE id LIKE 'tv-%'
+DELETE 40
+few people rows: 2 show more buttons: 0
+count line present in picker: 0
+shot out/shots/08_few_people.png
+page errors: []

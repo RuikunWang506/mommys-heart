@@ -1,0 +1,291 @@
+http://127.0.0.1:3000/cases?case=c-1&tab=overview
+- banner:
+  - link "♥ Mommy's Heart":
+    - /url: /
+  - navigation:
+    - link "Cases":
+      - /url: /cases
+    - link "Case Chat":
+      - /url: /inbox
+    - link "Contacts":
+      - /url: /contacts
+    - link "Organizations":
+      - /url: /organizations
+    - link "Funding":
+      - /url: /funding
+    - link "Manage Users":
+      - /url: /admin/users
+    - link "Site Activity":
+      - /url: /admin/activity
+    - link "Reports":
+      - /url: /reports
+    - link "Settings":
+      - /url: /settings
+  - 'link "My Profile: Maria Nguyen, Site admin"':
+    - /url: /profile/u-e220a8397b1dcdaf
+  - button "Log out"
+- main:
+  - heading "Cases" [level=1]
+  - link "New case":
+    - /url: /cases/new
+  - navigation "Which cases to show":
+    - link "My cases 4":
+      - /url: /cases
+    - link "All cases 9 2":
+      - /url: /admin/cases/c-1?tab=overview
+  - heading "Assigned to you" [level=2]
+  - text: Latest activity first
+  - searchbox "Search by case, client or ID"
+  - button "Nguyen custody matter Dec 20 Open Jamie Rivera"
+  - button "Silva benefits appeal Dec 11 Closed Sofia Silva"
+  - button "Silva housing assistance May 12 Pending review Sofia Silva No activity 30+ days"
+  - button "Johnson support modification Mar 18 Pending review Emma Johnson No activity 30+ days"
+  - paragraph: Showing 4 of 4
+  - paragraph:
+    - text: Open c-1 Filed by
+    - link "Jamie Rivera":
+      - /url: /profile/u-1b39896a51a8749b
+    - text: · Full access
+  - heading "Nguyen custody matter" [level=2]
+  - paragraph: Springfield Family Court
+  - link "Add case note":
+    - /url: /cases/c-1/notes/new
+  - link "Case access":
+    - /url: /admin/users/u-e220a8397b1dcdaf
+  - button "Reassign"
+  - button "Edit case"
+  - tablist "Case sections":
+    - tab "Overview" [selected]
+    - tab "Intake 1"
+    - tab "Legal"
+    - tab "Client communications"
+    - tab "Social services"
+    - tab "Career building"
+    - tab "Case notes"
+    - tab "Documents"
+    - tab "Activity / Change log"
+    - tab "Closing"
+  - tabpanel "Overview":
+    - region "What needs you today":
+      - heading "What needs you today" [level=2]
+      - text: 1 item
+      - list:
+        - listitem:
+          - paragraph: Case intake 1 active
+          - paragraph: Complete the general intake questionnaire to identify any follow-up work.
+          - link "Open intake":
+            - /url: /cases/c-1/intake
+    - region "Approved case plan":
+      - paragraph: Approved by staff Volunteers only
+      - heading "Approved case plan" [level=2]
+      - paragraph: Nothing open
+      - button "Add action"
+      - paragraph: No approved actions yet.
+    - region "Case information":
+      - heading "Case information" [level=2]
+      - paragraph: Client
+      - link "Jamie Rivera":
+        - /url: /contacts/ct-u-1b39896a51a8749b
+      - term: Phone
+      - definition: (555) 059-0399
+      - term: Email
+      - definition: jamie@example.com
+      - paragraph: Jamie can see these
+      - term: Court
+      - definition: Springfield Family Court
+      - term: Docket
+      - definition: FC-2026-0001
+      - paragraph: Volunteers only
+      - paragraph:
+        - button "Intake"
+        - text: 0 of 3 filled in ·
+        - button "Outtake"
+        - text: 0 of 2 filled in
+    - heading "Case team" [level=3]
+    - paragraph: Everyone with access to this case. Changes here also show on each person's user page.
+    - button "Save"
+    - button "Cancel"
+    - text: Aisha Okafor Volunteer
+    - button "Remove"
+    - checkbox "View case" [checked]
+    - text: View case
+    - checkbox "Edit case"
+    - text: Edit case
+    - checkbox "Add notes"
+    - text: Add notes
+    - checkbox "View documents" [checked]
+    - text: View documents
+    - checkbox "Upload documents"
+    - text: Upload documents
+    - checkbox "Delete documents" [disabled]
+    - text: Delete documents
+    - checkbox "Send messages"
+    - text: Send messages
+    - checkbox "Manage message channels" [disabled]
+    - text: Manage message channels Dana Patel Volunteer
+    - button "Remove"
+    - checkbox "View case" [checked]
+    - text: View case
+    - checkbox "Edit case"
+    - text: Edit case
+    - checkbox "Add notes" [checked]
+    - text: Add notes
+    - checkbox "View documents" [checked]
+    - text: View documents
+    - checkbox "Upload documents" [checked]
+    - text: Upload documents
+    - checkbox "Delete documents"
+    - text: Delete documents
+    - checkbox "Send messages" [checked]
+    - text: Send messages
+    - checkbox "Manage message channels" [disabled]
+    - text: Manage message channels Jamie Rivera Client
+    - button "Remove"
+    - checkbox "View case" [checked]
+    - text: View case
+    - checkbox "Edit case"
+    - text: Edit case
+    - checkbox "Add notes" [checked]
+    - text: Add notes
+    - checkbox "View documents" [checked]
+    - text: View documents
+    - checkbox "Upload documents" [checked]
+    - text: Upload documents
+    - checkbox "Delete documents"
+    - text: Delete documents
+    - checkbox "Send messages" [checked]
+    - text: Send messages
+    - checkbox "Manage message channels" [disabled]
+    - text: Manage message channels Maria Nguyen Site admin
+    - button "Remove"
+    - checkbox "View case" [checked] [disabled]
+    - text: View case
+    - checkbox "Edit case" [checked] [disabled]
+    - text: Edit case
+    - checkbox "Add notes" [checked] [disabled]
+    - text: Add notes
+    - checkbox "View documents" [checked] [disabled]
+    - text: View documents
+    - checkbox "Upload documents" [checked] [disabled]
+    - text: Upload documents
+    - checkbox "Delete documents" [checked] [disabled]
+    - text: Delete documents
+    - checkbox "Send messages" [checked] [disabled]
+    - text: Send messages
+    - checkbox "Manage message channels" [checked] [disabled]
+    - text: Manage message channels
+    - paragraph: Site admins already have full access to every case.
+    - heading "Add people" [level=4]
+    - text: Search volunteers
+    - searchbox "Search volunteers"
+    - text: Give them
+    - combobox "Give them":
+      - option "Viewer"
+      - option "Contributor" [selected]
+      - option "Manager"
+    - group "Volunteers to add":
+      - checkbox "James Garcia Volunteer"
+      - text: James Garcia Volunteer
+      - checkbox "Owen Brooks Operations admin"
+      - text: Owen Brooks Operations admin
+      - checkbox "Test Volunteer 01 Volunteer"
+      - text: Test Volunteer 01 Volunteer
+      - checkbox "Test Volunteer 02 Volunteer"
+      - text: Test Volunteer 02 Volunteer
+      - checkbox "Test Volunteer 03 Volunteer"
+      - text: Test Volunteer 03 Volunteer
+      - checkbox "Test Volunteer 04 Volunteer"
+      - text: Test Volunteer 04 Volunteer
+      - checkbox "Test Volunteer 05 Volunteer"
+      - text: Test Volunteer 05 Volunteer
+      - checkbox "Test Volunteer 06 Volunteer"
+      - text: Test Volunteer 06 Volunteer
+      - checkbox "Test Volunteer 07 Volunteer"
+      - text: Test Volunteer 07 Volunteer
+      - checkbox "Test Volunteer 08 Volunteer"
+      - text: Test Volunteer 08 Volunteer
+      - checkbox "Test Volunteer 09 Volunteer"
+      - text: Test Volunteer 09 Volunteer
+      - checkbox "Test Volunteer 10 Volunteer"
+      - text: Test Volunteer 10 Volunteer
+      - checkbox "Test Volunteer 11 Volunteer"
+      - text: Test Volunteer 11 Volunteer
+      - checkbox "Test Volunteer 12 Volunteer"
+      - text: Test Volunteer 12 Volunteer
+      - checkbox "Test Volunteer 13 Volunteer"
+      - text: Test Volunteer 13 Volunteer
+      - checkbox "Test Volunteer 14 Volunteer"
+      - text: Test Volunteer 14 Volunteer
+      - checkbox "Test Volunteer 15 Volunteer"
+      - text: Test Volunteer 15 Volunteer
+      - checkbox "Test Volunteer 16 Volunteer"
+      - text: Test Volunteer 16 Volunteer
+      - checkbox "Test Volunteer 17 Volunteer"
+      - text: Test Volunteer 17 Volunteer
+      - checkbox "Test Volunteer 18 Volunteer"
+      - text: Test Volunteer 18 Volunteer
+      - checkbox "Test Volunteer 19 Volunteer"
+      - text: Test Volunteer 19 Volunteer
+      - checkbox "Test Volunteer 20 Volunteer"
+      - text: Test Volunteer 20 Volunteer
+      - checkbox "Test Volunteer 21 Volunteer"
+      - text: Test Volunteer 21 Volunteer
+    - text: Showing 25 of 44 people. Type a name or email to narrow the list.
+    - button "Show more"
+    - button "Add selected" [disabled]
+    - button "Select all shown"
+    - text: Added people appear above. Nothing is saved until you click Save.
+    - complementary "Case at a glance":
+      - region "People on this case":
+        - heading "People on this case" [level=2]
+        - button "+ Add"
+        - list:
+          - listitem:
+            - link "Jamie Rivera":
+              - /url: /contacts/ct-u-1b39896a51a8749b
+            - paragraph: Client · (555) 059-0399
+            - button "Manage"
+          - listitem:
+            - link "Yvonne Marsh":
+              - /url: /contacts/ct-105
+            - paragraph: Court professional · County Family Court
+            - button "Manage"
+          - listitem:
+            - link "Teresa Nguyen":
+              - /url: /contacts/ct-108
+            - paragraph: Emergency contact · Call only outside work hours.
+            - button "Manage"
+          - listitem:
+            - link "Sandra Oyelaran":
+              - /url: /contacts/ct-103
+            - paragraph: Attorney · Riverside Legal Aid
+            - button "Manage"
+        - button "Manage everyone on this case"
+      - region "Case team":
+        - heading "Case team" [level=2]
+        - button "Edit case team" [expanded]: Edit
+        - list:
+          - listitem:
+            - link "Aisha Okafor":
+              - /url: /admin/users/u-f88bb8a8724c81ec
+            - text: Volunteer Viewer
+          - listitem:
+            - link "Dana Patel":
+              - /url: /admin/users/u-6e789e6aa1b965f4
+            - text: Volunteer Contributor
+          - listitem:
+            - link "Jamie Rivera":
+              - /url: /admin/users/u-1b39896a51a8749b
+            - text: Client Contributor
+          - listitem:
+            - link "Maria Nguyen":
+              - /url: /admin/users/u-e220a8397b1dcdaf
+            - text: Site admin Full access
+      - region "Recent activity":
+        - heading "Recent activity" [level=2]
+        - list:
+          - listitem:
+            - paragraph: Feb 4
+            - paragraph: Note finalized by Dana Patel
+        - button "See all activity"
+- contentinfo: v1.1.5

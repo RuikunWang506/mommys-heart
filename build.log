@@ -1,0 +1,23 @@
+[38;5;77m     Command[0m [tailwindcss] requested version v4.2.1, but a newer version v4.3.5 is available, you can try it out by setting the LEPTOS_TAILWIND_VERSION=v4.3.5 env var and re-running the command
+[38;5;77m     Command[0m installing tailwindcss-v4.2.1 ...
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+[38;5;77m     Command[0m tailwindcss-v4.2.1 installed.
+   Compiling mommys-heart-app v1.1.5 (/home/runner/work/mommys-heart/mommys-heart/app)
+   Compiling mommys-heart-app v1.1.5 (/home/runner/work/mommys-heart/mommys-heart/app)
+[38;5;77m    Tailwind[0m finished [38;5;241mtailwindcss --input style/tailwind.css --output /home/runner/work/mommys-heart/mommys-heart/app/target/tmp/tailwind.css[0m
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 02s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --lib --target-dir=/home/runner/work/mommys-heart/mommys-heart/app/target/front --target=wasm32-unknown-unknown --no-default-features --features=hydrate[0m
+[38;5;77m       Front[0m generating JS/WASM with wasm-bindgen
+[38;5;77m       Using[0m wasm-bindgen version 0.2.126 detected in project
+[38;5;77m     Command[0m installing wasm-bindgen-0.2.126 ...
+[38;5;77m     Command[0m wasm-bindgen-0.2.126 installed.
+[38;5;77m    Finished[0m generating JS/WASM for front in 13.320412688s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 43s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[38;5;77m       Cargo[0m finished [38;5;241mcargo build --package=mommys-heart-app --bin=mommys-heart-app --no-default-features --features=ssr[0m
+BUILD_EXIT 0
+login page HTTP 200
