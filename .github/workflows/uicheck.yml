@@ -1,0 +1,101 @@
+name: UI check
+
+# Test-only workflow on the uicheck-ci branch of this fork. It builds the branch
+# named in ci.env, runs a browser script against fictional demo data and pushes
+# screenshots and logs to the uicheck-out branch. Not meant for upstream.
+on:
+  push:
+    branches: [uicheck-ci]
+
+concurrency:
+  group: uicheck
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  uicheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CARGO_NET_RETRY: 5
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: --cfg erase_components
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/uc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+
+      - name: Read ci.env
+        run: cat harness/ci.env >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          path: app
+
+      - name: Install toolchain and cargo-leptos
+        working-directory: app
+        run: |
+          rustup show
+          rustup target add wasm32-unknown-unknown
+          curl -L --proto '=https' --tlsv1.2 -sSf --retry 5 --retry-all-errors \
+            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --locked cargo-leptos@0.3.7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Install Playwright
+        run: |
+          python3 -m pip install -q playwright
+          python3 -m playwright install --with-deps chromium > /dev/null
+
+      - name: Build and serve
+        working-directory: app
+        run: |
+          mkdir -p ../out
+          git log --oneline -1 | tee ../out/commit.txt
+          psql postgres://postgres:postgres@localhost:5432/postgres -qc "CREATE DATABASE uc"
+          ( cargo leptos build > ../out/build.log 2>&1; echo "BUILD_EXIT $?" >> ../out/build.log )
+          tail -5 ../out/build.log
+          grep -q "BUILD_EXIT 0" ../out/build.log || exit 1
+          nohup cargo leptos serve > ../out/serve.log 2>&1 &
+          for i in $(seq 1 300); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login)" = "200" ] && break
+            sleep 2
+          done
+          curl -s -o /dev/null -w "login page HTTP %{http_code}\n" http://127.0.0.1:3000/login | tee -a ../out/build.log
+
+      - name: Run browser checks
+        run: |
+          mkdir -p out/shots
+          python3 harness/uc/runner.py harness/uc/$STEPS out/shots uc 2>&1 | tail -40
+
+      - name: Push results to uicheck-out
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p out && cd out
+          git init -q && git checkout -q -b uicheck-out
+          git -c user.name="uicheck" -c user.email="uicheck@users.noreply.github.com" add -A
+          git -c user.name="uicheck" -c user.email="uicheck@users.noreply.github.com" commit -qm "UI check ${{ github.sha }}" --allow-empty
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" HEAD:refs/heads/uicheck-out
